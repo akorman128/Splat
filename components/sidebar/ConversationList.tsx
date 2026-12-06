@@ -23,11 +23,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
@@ -38,29 +33,19 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ThemeMenu } from "@/components/theme-menu";
-import { SkillDialog, type SkillTarget } from "@/components/skills/SkillDialog";
 import { createFolder, deleteFolder } from "@/app/(app)/folders/actions";
-import {
-  SKILLS_SECTION,
-  persistCollapsedSections,
-} from "@/lib/sidebar-sections";
+import { persistCollapsedSections } from "@/lib/sidebar-sections";
 import { CanvasItem } from "./CanvasItem";
 import { FolderItem } from "./FolderItem";
 import { ShareDialog } from "./ShareDialog";
+import { MAX_FOLDER_NAME_LENGTH, type FolderSummary } from "@/lib/types";
 import {
-  MAX_FOLDER_NAME_LENGTH,
-  type FolderSummary,
-  type SkillSummary,
-} from "@/lib/types";
-import {
-  ChevronRight,
   ChevronsUpDown,
   FolderPlus,
   Headphones,
   LogOut,
   Plus,
   Settings,
-  Sparkles,
 } from "lucide-react";
 
 export type ConversationSummary = {
@@ -74,19 +59,16 @@ export type ConversationSummary = {
 export function AppSidebar({
   conversations,
   folders,
-  skills,
   collapsed,
   email,
 }: {
   conversations: ConversationSummary[];
   folders: FolderSummary[];
-  skills: SkillSummary[];
   collapsed: string[];
   email: string;
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [skillTarget, setSkillTarget] = useState<SkillTarget | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(
     null,
   );
@@ -119,35 +101,23 @@ export function AppSidebar({
     }
   }
 
-  // A dialog owns the screen while it is open, so leave the keys to it rather
-  // than routing or opening a second one behind it.
-  const dialogOpen =
-    skillTarget !== null ||
-    shareTarget !== null ||
-    pendingDelete !== null ||
-    pendingFolderDelete !== null;
-
   useEffect(() => {
-    if (dialogOpen) return;
-
     function handle(event: KeyboardEvent) {
       if (!event.shiftKey || event.altKey || !(event.metaKey || event.ctrlKey)) {
         return;
       }
-      const key = event.key.toLowerCase();
-      if (key !== "n" && key !== "s") return;
+      if (event.key.toLowerCase() !== "n") return;
+      // A dialog owns the screen while it is open, so leave the keys to it
+      // rather than routing out from under it.
+      if (document.querySelector('[data-slot="dialog-content"][data-open]')) return;
 
       event.preventDefault();
-      if (key === "n") {
-        router.push("/c/new");
-      } else {
-        setSkillTarget({ kind: "new" });
-      }
+      router.push("/c/new");
     }
 
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, [dialogOpen, router]);
+  }, [router]);
 
   function setSectionCollapsed(key: string, isCollapsed: boolean) {
     const next = new Set(collapsedSections);
@@ -158,7 +128,7 @@ export function AppSidebar({
     }
     setCollapsedSections(next);
     persistCollapsedSections(
-      [...next].filter((k) => k === SKILLS_SECTION || folderIds.has(k)),
+      [...next].filter((k) => folderIds.has(k)),
     );
   }
 
@@ -319,56 +289,6 @@ export function AppSidebar({
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <Collapsible
-          open={!collapsedSections.has(SKILLS_SECTION)}
-          onOpenChange={(open) => setSectionCollapsed(SKILLS_SECTION, !open)}
-          className="group/collapsible"
-          render={<SidebarGroup />}
-        >
-          <SidebarGroupLabel
-            render={<CollapsibleTrigger />}
-            className="w-full gap-1 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          >
-            <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-data-open/collapsible:rotate-90" />
-            Skills
-          </SidebarGroupLabel>
-          <SidebarGroupAction
-            title="New skill"
-            onClick={() => setSkillTarget({ kind: "new" })}
-          >
-            <Plus />
-            <span className="sr-only">New skill</span>
-          </SidebarGroupAction>
-          <CollapsibleContent>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {skills.length === 0 && (
-                  <p className="px-2 py-1 text-xs text-muted-foreground">
-                    No skills yet — save one to reuse it with{" "}
-                    <span className="font-mono">/</span>.
-                  </p>
-                )}
-                {skills.map((skill) => (
-                  <SidebarMenuItem key={skill.id}>
-                    <SidebarMenuButton
-                      isActive={
-                        skillTarget?.kind === "edit" &&
-                        skillTarget.skillId === skill.id
-                      }
-                      onClick={() =>
-                        setSkillTarget({ kind: "edit", skillId: skill.id })
-                      }
-                    >
-                      <Sparkles className="size-4" />
-                      <span className="truncate">{skill.name}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </CollapsibleContent>
-        </Collapsible>
-
         <SidebarGroup>
           <SidebarGroupLabel>Canvases</SidebarGroupLabel>
           <SidebarGroupAction
@@ -458,13 +378,6 @@ export function AppSidebar({
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
-
-      <SkillDialog
-        target={skillTarget}
-        onOpenChange={(open) => {
-          if (!open) setSkillTarget(null);
-        }}
-      />
 
       <ShareDialog
         conversation={shareTarget}

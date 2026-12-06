@@ -39,6 +39,7 @@ import { ModelPicker } from "./ModelPicker";
 import { ThinkingMenu } from "./ThinkingMenu";
 import { WebSearchMenu } from "./WebSearchMenu";
 import { SkillMenu, matchSkills, skillTriggerAt, type SkillTrigger } from "./SkillMenu";
+import { SkillPicker } from "./SkillPicker";
 import { AttachmentChips } from "./AttachmentChips";
 import { AttachmentLibrary } from "./AttachmentLibrary";
 import { TranscriptPicker } from "./TranscriptPicker";
@@ -127,16 +128,23 @@ export function Composer({
     s.drafts.some((d) => d.status === "uploading"),
   );
 
+  // Skills are edited and deleted from the picker beside the chips, so the
+  // chips follow the saved list; a deleted id would fail the whole send.
+  const liveAttached = useMemo(
+    () => attached.flatMap((s) => skills.find((k) => k.id === s.id) ?? []),
+    [attached, skills],
+  );
+
   const matches = useMemo(
     () =>
       trigger
         ? matchSkills(
             skills,
             trigger.query,
-            attached.map((s) => s.id),
+            liveAttached.map((s) => s.id),
           )
         : [],
-    [trigger, skills, attached],
+    [trigger, skills, liveAttached],
   );
   const menuOpen = matches.length > 0;
 
@@ -156,6 +164,16 @@ export function Composer({
 
   function detach(skillId: string) {
     setAttached((current) => current.filter((s) => s.id !== skillId));
+  }
+
+  function toggleSkill(skill: SkillSummary, on: boolean) {
+    if (!on) {
+      detach(skill.id);
+      return;
+    }
+    setAttached((current) =>
+      current.some((s) => s.id === skill.id) ? current : [...current, skill],
+    );
   }
 
   const provider = useComposerStore((s) => s.provider);
@@ -340,7 +358,7 @@ export function Composer({
           model: model ?? defaultModel(provider),
           thinking,
           webSearch,
-          skillIds: attached.map((s) => s.id),
+          skillIds: liveAttached.map((s) => s.id),
         },
         onNode: (node) => {
           setSending(false);
@@ -404,7 +422,7 @@ export function Composer({
           conversationId: graph.conversationId,
           parentId: parentNode?.id ?? null,
           contextNodeIds,
-          skillIds: attached.map((s) => s.id),
+          skillIds: liveAttached.map((s) => s.id),
           attachmentIds,
           prompt: text,
           provider,
@@ -502,9 +520,9 @@ export function Composer({
         </p>
       )}
 
-      {attached.length > 0 && (
+      {liveAttached.length > 0 && (
         <div className={cn("flex flex-wrap gap-1 px-1", onHide && "pr-7")}>
-          {attached.map((skill) => (
+          {liveAttached.map((skill) => (
             <span
               key={skill.id}
               className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/5 py-0.5 pr-1 pl-2 text-[11px] font-medium"
@@ -735,6 +753,11 @@ export function Composer({
               />
             </>
           )}
+          <SkillPicker
+            skills={skills}
+            attached={liveAttached}
+            onToggle={toggleSkill}
+          />
           <Select
             value={provider}
             onValueChange={(value) => {
