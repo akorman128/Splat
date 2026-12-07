@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { MeetingDate } from "./MeetingDate";
 import { SPEEDS, useSectionPlayer } from "./useSectionPlayer";
 import type { Section } from "@/lib/meetings/transcript";
+import { sourceLabel } from "@/lib/meetings/sources";
 import {
   ArrowLeft,
   Loader2,
@@ -50,7 +51,7 @@ export function MeetingPlayer({
   sections,
   noKeyReason,
 }: {
-  meeting: { id: string; title: string; met_at: string };
+  meeting: { id: string; title: string; met_at: string; source: string };
   sections: Section[];
   noKeyReason: string | null;
 }) {
@@ -349,8 +350,8 @@ export function MeetingPlayer({
         description={
           <>
             <span className="font-medium text-foreground">{meeting.title}</span>{" "}
-            will be removed from Splat. It stays in Granola, and you can import
-            it again.
+            will be removed from Splat. It stays in{" "}
+            {sourceLabel(meeting.source)}, and you can import it again.
           </>
         }
         confirmLabel={deleting ? "Deleting…" : "Delete"}

@@ -3,19 +3,20 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { currentUser } from "@/lib/supabase/dal";
-import { MEETING_ID_PATTERN } from "@/lib/meetings/granola";
+import { isMeetingSource, isSourceMeetingId } from "@/lib/meetings/sources";
 import { MAX_MEETING_NOTES_LENGTH } from "@/lib/meetings/profiles";
 
 export async function saveMeetingNotes(
-  granolaMeetingId: string,
+  source: string,
+  sourceMeetingId: string,
   notes: string,
 ): Promise<{ notes: string } | { error: string }> {
   const supabase = await createClient();
   if (!(await currentUser())) {
     redirect("/login");
   }
-  if (!MEETING_ID_PATTERN.test(granolaMeetingId)) {
-    return { error: "Unknown Granola meeting." };
+  if (!isMeetingSource(source) || !isSourceMeetingId(source, sourceMeetingId)) {
+    return { error: "Unknown meeting." };
   }
   const cleaned = notes.trim();
   if (cleaned.length > MAX_MEETING_NOTES_LENGTH) {
@@ -26,11 +27,12 @@ export async function saveMeetingNotes(
 
   const { error } = await supabase.from("meeting_profiles").upsert(
     {
-      granola_meeting_id: granolaMeetingId,
+      source,
+      source_meeting_id: sourceMeetingId,
       notes: cleaned,
       updated_at: new Date().toISOString(),
     },
-    { onConflict: "user_id,granola_meeting_id" },
+    { onConflict: "user_id,source,source_meeting_id" },
   );
   if (error) return { error: error.message };
   return { notes: cleaned };

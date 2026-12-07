@@ -6,6 +6,7 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/sidebar/ConversationList";
 import { SessionWatcher } from "@/components/session-watcher";
 import { SearchPalette } from "@/components/search/SearchPalette";
+import { connectedSources } from "@/lib/meetings/sources";
 import { modifierLabelFor } from "@/lib/shortcuts";
 import {
   SIDEBAR_COLLAPSED_COOKIE,
@@ -27,7 +28,7 @@ export default async function AppLayout({
   const [
     { data: conversations },
     { data: folders },
-    { data: granola },
+    { data: connections },
     cookieStore,
     headerList,
   ] = await Promise.all([
@@ -36,7 +37,7 @@ export default async function AppLayout({
       .select("id, title, updated_at, share_token, folder_id")
       .order("updated_at", { ascending: false }),
     supabase.from("folders").select("id, name").order("name"),
-    supabase.from("granola_connections").select("email").maybeSingle(),
+    supabase.from("meeting_connections").select("source"),
     cookies(),
     headers(),
   ]);
@@ -55,7 +56,7 @@ export default async function AppLayout({
         email={user.email ?? "account"}
         modifier={modifierLabelFor(platform)}
       />
-      <SearchPalette granolaConnected={granola !== null} />
+      <SearchPalette connected={connectedSources(connections)} />
       <main className="relative flex h-dvh flex-1 flex-col overflow-hidden">
         <SidebarTrigger className="absolute left-2 top-2 z-50" />
         {children}

@@ -11,15 +11,17 @@ import { toast } from "sonner";
 import { ApiError, apiFetch, postJson } from "@/lib/query/api";
 import { queryKeys } from "@/lib/query/keys";
 import type { ImportTarget } from "@/lib/meetings/import-target";
+import { sourceKey, type MeetingSource } from "@/lib/meetings/sources";
 
 export type ImportedMeeting = {
   id: string;
   title: string;
   met_at: string;
-  granola_meeting_id: string;
+  source: string;
+  source_meeting_id: string;
 };
 
-export type GranolaMeeting = {
+type SourceMeeting = {
   id: string;
   title: string;
   meeting_at: string;
@@ -28,7 +30,7 @@ export type GranolaMeeting = {
   people: string;
 };
 
-type GranolaPage = { meetings: GranolaMeeting[]; nextCursor: string | null };
+type SourcePage = { meetings: SourceMeeting[]; nextCursor: string | null };
 
 export type MeetingRow = {
   key: string;
@@ -37,101 +39,140 @@ export type MeetingRow = {
   updatedAt: string | null;
   participants: string[];
   meetingId: string | null;
-  granolaId: string;
-  inGranola: boolean;
+  source: string;
+  sourceId: string;
+  listed: boolean;
 };
 
-export function useGranolaMeetings(enabled: boolean, query = "") {
+type Listing = {
+  source: MeetingSource;
+  meetings: SourceMeeting[];
+  loading: boolean;
+  hasMore: boolean;
+};
+
+const NO_MEETINGS: SourceMeeting[] = [];
+
+function useSourceMeetings(
+  source: MeetingSource,
+  enabled: boolean,
+  query: string,
+) {
   const router = useRouter();
   const pages = useInfiniteQuery({
-    queryKey: queryKeys.granolaMeetings(query),
+    queryKey: queryKeys.sourceMeetings(source, query),
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams();
       if (pageParam) params.set("cursor", pageParam);
-      else if (query) params.set("q", query);
-      return apiFetch<GranolaPage>(`/api/granola/meetings?${params}`);
+      if (query) params.set("q", query);
+      return apiFetch<SourcePage>(`/api/sources/${source}/meetings?${params}`);
     },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     enabled,
   });
 
-  const signedOut =
-    pages.error instanceof ApiError && pages.error.status === 401;
+  const status = pages.error instanceof ApiError ? pages.error.status : null;
+  const revoked = status === 401;
   useEffect(() => {
-    if (signedOut) router.refresh();
-  }, [router, signedOut]);
+    if (revoked) router.refresh();
+  }, [router, revoked]);
 
   const meetings = useMemo(() => {
-    const byId = new Map<string, GranolaMeeting>();
-    for (const page of pages.data?.pages ?? []) {
+    if (!pages.data) return NO_MEETINGS;
+    const byId = new Map<string, SourceMeeting>();
+    for (const page of pages.data.pages) {
       for (const meeting of page.meetings) byId.set(meeting.id, meeting);
     }
     return [...byId.values()];
   }, [pages.data]);
 
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = pages;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
+    pages;
+  const stalled = enabled && isFetchNextPageError;
   const loadMore = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (hasNextPage && !isFetchingNextPage && !stalled) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, stalled, fetchNextPage]);
+  const retry = useCallback(() => {
+    if (stalled && !isFetchingNextPage) void fetchNextPage();
+  }, [stalled, isFetchingNextPage, fetchNextPage]);
+
+  const loading = enabled && pages.isPending;
+  const hasMore = enabled && hasNextPage && !stalled;
+  const unavailable = !enabled || status === 401 || status === 422;
+  const listing = useMemo<Listing | null>(
+    () => (unavailable ? null : { source, meetings, loading, hasMore }),
+    [unavailable, source, meetings, loading, hasMore],
+  );
 
   return {
-    meetings,
-    loading: enabled && pages.isPending,
+    listing,
     loadingMore: isFetchingNextPage,
-    hasMore: enabled && hasNextPage,
     loadMore,
-    error: pages.error,
-    signedOut,
+    retry,
+    stalled,
+    error: unavailable ? null : pages.error,
   };
 }
 
-function sameMeeting(title: string, at: string): string {
-  return `${Date.parse(at)}|${title}`;
+function sameMeeting(source: string, title: string, at: string): string {
+  return `${source}|${Date.parse(at)}|${title}`;
 }
 
-// Imported meetings are listed even when Granola no longer is — disconnected,
-// or the note deleted there — since the transcript lives in Splat by then.
+function readBackTo(listings: Listing[]): number {
+  return Math.max(
+    -Infinity,
+    ...listings.flatMap((listing) => {
+      if (listing.loading) return [Infinity];
+      if (!listing.hasMore) return [];
+      const dates = listing.meetings
+        .map((m) => Date.parse(m.meeting_at))
+        .filter(Number.isFinite);
+      return dates.length > 0 ? [Math.min(...dates)] : [];
+    }),
+  );
+}
+
 // One imported under the UUID Granola used to list it by is matched to its
-// listing by title and start time instead. Granola comes a page at a time, so
-// an imported meeting it doesn't list waits until the pages loaded reach back
-// to its date, or until there are none left, to take its place in the list.
+// listing by title and start time instead.
 function toRows(
-  granola: GranolaMeeting[],
+  listings: Listing[],
   imported: ImportedMeeting[],
   terms: string[],
   complete: boolean,
 ): MeetingRow[] {
-  const importedById = new Map(imported.map((m) => [m.granola_meeting_id, m]));
+  const importedById = new Map(
+    imported.map((m) => [sourceKey(m.source, m.source_meeting_id), m]),
+  );
   const importedByTime = new Map(
-    imported.map((m) => [sameMeeting(m.title, m.met_at), m]),
+    imported.map((m) => [sameMeeting(m.source, m.title, m.met_at), m]),
   );
   const matched = new Set<string>();
-  const rows: MeetingRow[] = granola.map((m) => {
-    const local =
-      importedById.get(m.id) ??
-      importedByTime.get(sameMeeting(m.title, m.meeting_at));
-    if (local) matched.add(local.id);
-    return {
-      key: m.id,
-      title: m.title,
-      at: m.meeting_at,
-      updatedAt: m.updated_at,
-      participants: m.participants,
-      meetingId: local?.id ?? null,
-      granolaId: m.id,
-      inGranola: true,
-    };
-  });
+  const rows: MeetingRow[] = listings.flatMap(({ source, meetings }) =>
+    meetings.map((m) => {
+      const local =
+        importedById.get(sourceKey(source, m.id)) ??
+        importedByTime.get(sameMeeting(source, m.title, m.meeting_at));
+      if (local) matched.add(local.id);
+      return {
+        key: sourceKey(source, m.id),
+        title: m.title,
+        at: m.meeting_at,
+        updatedAt: m.updated_at,
+        participants: m.participants,
+        meetingId: local?.id ?? null,
+        source,
+        sourceId: m.id,
+        listed: true,
+      };
+    }),
+  );
 
-  const oldest = complete
-    ? -Infinity
-    : Math.min(...rows.map((row) => Date.parse(row.at)));
+  const oldest = complete ? -Infinity : readBackTo(listings);
   const local = imported
     .filter(
       (m) =>
         !matched.has(m.id) &&
-        Date.parse(m.met_at) >= oldest &&
         terms.every((term) => m.title.toLowerCase().includes(term)),
     )
     .map((m) => ({
@@ -141,47 +182,90 @@ function toRows(
       updatedAt: null,
       participants: [],
       meetingId: m.id,
-      granolaId: m.granola_meeting_id,
-      inGranola: false,
+      source: m.source,
+      sourceId: m.source_meeting_id,
+      listed: false,
     }));
 
   if (terms.length > 0) return [...rows, ...(complete ? local : [])];
-  return [...rows, ...local].sort(
-    (a, b) => Date.parse(b.at) - Date.parse(a.at),
-  );
+  return [...rows, ...local]
+    .filter((row) => !(Date.parse(row.at) < oldest))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
 export function useMeetingRows(
   imported: ImportedMeeting[],
-  connected: boolean,
+  connected: readonly MeetingSource[],
   query = "",
 ) {
-  const granola = useGranolaMeetings(connected, query);
-  const complete = !granola.loading && !granola.hasMore;
+  const granola = useSourceMeetings(
+    "granola",
+    connected.includes("granola"),
+    query,
+  );
+  const circleback = useSourceMeetings(
+    "circleback",
+    connected.includes("circleback"),
+    query,
+  );
+  const sources = [granola, circleback];
+  const listings = useMemo(
+    () =>
+      [granola.listing, circleback.listing].filter(
+        (listing): listing is Listing => listing !== null,
+      ),
+    [granola.listing, circleback.listing],
+  );
+  const loading = listings.some((l) => l.loading);
+  const hasMore = listings.some((l) => l.hasMore);
+  const complete = !loading && !hasMore;
 
   const rows = useMemo(
     () =>
       toRows(
-        granola.meetings,
+        listings,
         imported,
         query.toLowerCase().split(/\s+/).filter(Boolean),
         complete,
       ),
-    [granola.meetings, imported, query, complete],
+    [listings, imported, query, complete],
   );
+
+  const granolaMore = granola.loadMore;
+  const circlebackMore = circleback.loadMore;
+  const loadMore = useCallback(() => {
+    granolaMore();
+    circlebackMore();
+  }, [granolaMore, circlebackMore]);
+  const granolaRetry = granola.retry;
+  const circlebackRetry = circleback.retry;
+  const retry = useCallback(() => {
+    granolaRetry();
+    circlebackRetry();
+  }, [granolaRetry, circlebackRetry]);
+
+  const errors = sources.flatMap((s) => (s.error ? [s.error.message] : []));
 
   return {
     rows,
-    loading: granola.loading,
-    loadingMore: granola.loadingMore,
-    hasMore: granola.hasMore,
-    loadMore: granola.loadMore,
-    error: granola.error && !granola.signedOut ? granola.error.message : null,
+    loading,
+    loadingMore: sources.some((s) => s.loadingMore),
+    hasMore,
+    loadMore,
+    error: errors.length > 0 ? errors.join(" ") : null,
+    stalled: sources.some((s) => s.stalled),
+    retry,
+    available: listings.map((l) => l.source),
   };
 }
 
 export function importTarget(row: MeetingRow): ImportTarget {
-  return { granolaMeetingId: row.granolaId, title: row.title, metAt: row.at };
+  return {
+    source: row.source,
+    sourceMeetingId: row.sourceId,
+    title: row.title,
+    metAt: row.at,
+  };
 }
 
 export function useImportMeeting() {
@@ -205,4 +289,16 @@ export function useImportMeeting() {
         description: error.message,
       }),
   });
+}
+
+export function isImporting(
+  mutation: ReturnType<typeof useImportMeeting>,
+  source: string,
+  sourceId: string,
+): boolean {
+  return (
+    mutation.isPending &&
+    mutation.variables?.source === source &&
+    mutation.variables.sourceMeetingId === sourceId
+  );
 }

@@ -1,12 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { currentUser } from "@/lib/supabase/dal";
-import { listGranolaMeetings } from "@/lib/meetings/granola";
-import { granolaConnection, granolaFailure } from "@/lib/meetings/keys";
+import { sourceConnection, sourceFailure } from "@/lib/meetings/connections";
+import { isMeetingSource } from "@/lib/meetings/sources";
 
 const MAX_QUERY_LENGTH = 500;
 
-export async function GET(request: NextRequest) {
+export async function GET(
+  request: NextRequest,
+  ctx: RouteContext<"/api/sources/[source]/meetings">,
+) {
+  const { source } = await ctx.params;
+  if (!isMeetingSource(source)) {
+    return NextResponse.json({ error: "Unknown source" }, { status: 404 });
+  }
   const supabase = await createClient();
   const user = await currentUser();
   if (!user) {
@@ -17,7 +24,7 @@ export async function GET(request: NextRequest) {
   const cursor = params.get("cursor");
   const query = params.get("q")?.trim().slice(0, MAX_QUERY_LENGTH) || null;
 
-  const connection = await granolaConnection(supabase, user.id);
+  const connection = await sourceConnection(supabase, user.id, source);
   if (!connection.ok) {
     return NextResponse.json(
       { error: connection.error },
@@ -27,12 +34,9 @@ export async function GET(request: NextRequest) {
 
   try {
     return NextResponse.json(
-      await listGranolaMeetings(connection.session, connection.save, {
-        cursor,
-        query,
-      }),
+      await connection.api.list(connection.access, { cursor, query }),
     );
   } catch (err) {
-    return granolaFailure(err, connection);
+    return sourceFailure(err, connection);
   }
 }

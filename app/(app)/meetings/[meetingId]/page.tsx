@@ -13,7 +13,7 @@ export default async function MeetingPage(
   const [{ data: meeting }, { data: creds }] = await Promise.all([
     supabase
       .from("meetings")
-      .select("id, title, met_at, transcript")
+      .select("id, title, met_at, source, transcript")
       .eq("id", meetingId)
       .maybeSingle(),
     supabase
@@ -27,7 +27,12 @@ export default async function MeetingPage(
   return (
     <MeetingPlayer
       key={meeting.id}
-      meeting={{ id: meeting.id, title: meeting.title, met_at: meeting.met_at }}
+      meeting={{
+        id: meeting.id,
+        title: meeting.title,
+        met_at: meeting.met_at,
+        source: meeting.source,
+      }}
       sections={toSections(asTranscript(meeting.transcript))}
       noKeyReason={
         providers.includes("openrouter")

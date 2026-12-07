@@ -187,30 +187,6 @@ export type Database = {
         }
         Relationships: []
       }
-      granola_connections: {
-        Row: {
-          created_at: string
-          email: string | null
-          encrypted_session: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          created_at?: string
-          email?: string | null
-          encrypted_session: string
-          updated_at?: string
-          user_id?: string
-        }
-        Update: {
-          created_at?: string
-          email?: string | null
-          encrypted_session?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
       highlights: {
         Row: {
           color: string
@@ -270,17 +246,45 @@ export type Database = {
           },
         ]
       }
+      meeting_connections: {
+        Row: {
+          created_at: string
+          email: string | null
+          encrypted_session: string
+          source: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          email?: string | null
+          encrypted_session: string
+          source: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          email?: string | null
+          encrypted_session?: string
+          source?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       meeting_profiles: {
         Row: {
           blurb: string | null
           company: string | null
-          granola_meeting_id: string
           industries: string[]
           met_at: string | null
           notes: string
           people: string[]
           profiled_at: string | null
           search_text: string
+          source: string
+          source_meeting_id: string
           source_updated_at: string | null
           title: string | null
           updated_at: string
@@ -289,13 +293,14 @@ export type Database = {
         Insert: {
           blurb?: string | null
           company?: string | null
-          granola_meeting_id: string
           industries?: string[]
           met_at?: string | null
           notes?: string
           people?: string[]
           profiled_at?: string | null
           search_text?: string
+          source: string
+          source_meeting_id: string
           source_updated_at?: string | null
           title?: string | null
           updated_at?: string
@@ -304,13 +309,14 @@ export type Database = {
         Update: {
           blurb?: string | null
           company?: string | null
-          granola_meeting_id?: string
           industries?: string[]
           met_at?: string | null
           notes?: string
           people?: string[]
           profiled_at?: string | null
           search_text?: string
+          source?: string
+          source_meeting_id?: string
           source_updated_at?: string | null
           title?: string | null
           updated_at?: string
@@ -321,27 +327,30 @@ export type Database = {
       meetings: {
         Row: {
           created_at: string
-          granola_meeting_id: string
           id: string
           met_at: string
+          source: string
+          source_meeting_id: string
           title: string
           transcript: Json
           user_id: string
         }
         Insert: {
           created_at?: string
-          granola_meeting_id: string
           id?: string
           met_at: string
+          source: string
+          source_meeting_id: string
           title: string
           transcript: Json
           user_id?: string
         }
         Update: {
           created_at?: string
-          granola_meeting_id?: string
           id?: string
           met_at?: string
+          source?: string
+          source_meeting_id?: string
           title?: string
           transcript?: Json
           user_id?: string

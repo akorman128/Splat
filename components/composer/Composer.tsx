@@ -738,7 +738,7 @@ export function Composer({
                   {centered && (
                     <DropdownMenuItem onClick={() => setTranscriptsOpen(true)}>
                       <Headphones className="size-4" />
-                      Attach a Granola transcript
+                      Attach a meeting transcript
                     </DropdownMenuItem>
                   )}
                 </DropdownMenuContent>

@@ -9,11 +9,13 @@ import { LoadMore } from "./LoadMore";
 import { MeetingDate } from "./MeetingDate";
 import {
   importTarget,
+  isImporting,
   useImportMeeting,
   useMeetingRows,
   type ImportedMeeting,
 } from "./useMeetingRows";
 import { Headphones, Loader2, Search } from "lucide-react";
+import { sourceLabels, type MeetingSource } from "@/lib/meetings/sources";
 
 const SEARCH_DELAY_MS = 300;
 
@@ -22,12 +24,21 @@ export function MeetingsList({
   connected,
 }: {
   imported: ImportedMeeting[];
-  connected: boolean;
+  connected: MeetingSource[];
 }) {
   const [query, setQuery] = useUrlQuery();
   const search = useDebouncedValue(query.trim(), SEARCH_DELAY_MS);
-  const { rows, loading, loadingMore, hasMore, loadMore, error } =
-    useMeetingRows(imported, connected, search);
+  const {
+    rows,
+    loading,
+    loadingMore,
+    hasMore,
+    loadMore,
+    error,
+    stalled,
+    retry,
+    available,
+  } = useMeetingRows(imported, connected, search);
   const importMeeting = useImportMeeting();
 
   let summary: string | null = null;
@@ -58,18 +69,29 @@ export function MeetingsList({
         {loading && (
           <span className="flex items-center gap-1">
             <Loader2 className="size-3 animate-spin" />
-            Loading from Granola…
+            Loading from {sourceLabels(available, "and")}…
           </span>
         )}
       </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && (
+        <div className="flex items-center gap-2 text-sm text-destructive">
+          <span>{error}</span>
+          {stalled && (
+            <Button size="xs" variant="outline" onClick={retry}>
+              Try again
+            </Button>
+          )}
+        </div>
+      )}
 
       {rows.length > 0 && (
         <ul className="divide-y rounded-lg border">
           {rows.map((row) => {
-            const importing =
-              importMeeting.isPending &&
-              importMeeting.variables?.granolaMeetingId === row.granolaId;
+            const importing = isImporting(
+              importMeeting,
+              row.source,
+              row.sourceId,
+            );
             return (
               <li key={row.key} className="flex items-center gap-3 px-3 py-2">
                 <div className="min-w-0 flex-1">
@@ -90,7 +112,7 @@ export function MeetingsList({
                     <Headphones />
                     Listen
                   </Button>
-                ) : row.inGranola ? (
+                ) : row.listed ? (
                   <Button
                     size="sm"
                     disabled={importMeeting.isPending}

@@ -1,10 +1,15 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { GranolaConnection } from "@/components/meetings/GranolaConnection";
+import { SourceConnection } from "@/components/meetings/SourceConnection";
 import { MeetingsList } from "@/components/meetings/MeetingsList";
 import { MeetingsTable } from "@/components/meetings/MeetingsTable";
 import { INDUSTRIES } from "@/lib/meetings/industries";
 import { PROFILE_STATUS_COLUMNS } from "@/lib/meetings/profiles";
+import {
+  MEETING_SOURCES,
+  connectedSources,
+  sourceLabels,
+} from "@/lib/meetings/sources";
 import { cn } from "@/lib/utils";
 
 const VIEWS = [
@@ -13,23 +18,36 @@ const VIEWS = [
 ] as const;
 
 export default async function MeetingsPage(props: PageProps<"/meetings">) {
-  const { granola_error, view: viewParam } = await props.searchParams;
+  const searchParams = await props.searchParams;
+  const viewParam = searchParams.view;
   const view = viewParam === "table" ? "table" : "list";
 
   const supabase = await createClient();
-  const [{ data: imported }, { data: granola }, { data: profiles }] =
+  const [{ data: imported }, { data: connections }, { data: profiles }] =
     await Promise.all([
       supabase
         .from("meetings")
-        .select("id, title, met_at, granola_meeting_id")
+        .select("id, title, met_at, source, source_meeting_id")
         .order("met_at", { ascending: false }),
-      supabase.from("granola_connections").select("email").maybeSingle(),
+      supabase.from("meeting_connections").select("source"),
       view === "table"
         ? supabase
             .from("meeting_profiles")
             .select(`${PROFILE_STATUS_COLUMNS}, company, industries`)
         : Promise.resolve({ data: [] }),
     ]);
+
+  const connected = connectedSources(connections);
+
+  const returnTo = view === "table" ? "/meetings?view=table" : "/meetings";
+  const offered = MEETING_SOURCES.filter(
+    (source) =>
+      connected.length === 0 ||
+      typeof searchParams[`${source}_error`] === "string",
+  );
+  const unconnected = MEETING_SOURCES.filter(
+    (source) => !connected.includes(source) && !offered.includes(source),
+  );
 
   const used = new Set(
     (profiles ?? []).flatMap((p) => (p.company ? p.industries : [])),
@@ -49,8 +67,8 @@ export default async function MeetingsPage(props: PageProps<"/meetings">) {
             <h1 className="text-2xl font-semibold tracking-tight">Meetings</h1>
             <p className="text-sm text-muted-foreground">
               {view === "table"
-                ? "Every company you've met in Granola, read from its notes. Open a row to listen back to the meeting."
-                : "Import a transcript from Granola and listen back to it, read aloud through your OpenRouter key."}
+                ? `Every company you've met in ${sourceLabels(connected, "and")}, read from its notes. Open a row to listen back to the meeting.`
+                : `Import a transcript from ${sourceLabels(connected)} and listen back to it, read aloud through your OpenRouter key.`}
             </p>
           </div>
           <nav
@@ -75,31 +93,49 @@ export default async function MeetingsPage(props: PageProps<"/meetings">) {
           </nav>
         </div>
 
-        {!granola && (
-          <GranolaConnection
-            connected={false}
-            email={null}
-            error={typeof granola_error === "string" ? granola_error : null}
-            returnTo={view === "table" ? "/meetings?view=table" : "/meetings"}
-          />
+        {offered.map((source) => {
+          const error = searchParams[`${source}_error`];
+          return (
+            <SourceConnection
+              key={source}
+              source={source}
+              connected={connected.includes(source)}
+              email={null}
+              error={typeof error === "string" ? error : null}
+              returnTo={returnTo}
+            />
+          );
+        })}
+        {unconnected.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Use {sourceLabels(unconnected)} too?{" "}
+            <Link
+              href="/settings"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              Connect it in Settings
+            </Link>{" "}
+            to list its meetings here.
+          </p>
         )}
 
         {view === "table" ? (
           <MeetingsTable
             imported={imported ?? []}
             statuses={(profiles ?? []).map((p) => ({
-              granola_meeting_id: p.granola_meeting_id,
+              source: p.source,
+              source_meeting_id: p.source_meeting_id,
               profiled_at: p.profiled_at,
               source_updated_at: p.source_updated_at,
               met_at: p.met_at,
             }))}
             industries={industries}
-            connected={granola !== null}
+            connected={connected}
           />
         ) : (
           <MeetingsList
             imported={imported ?? []}
-            connected={granola !== null}
+            connected={connected}
           />
         )}
       </div>

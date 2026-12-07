@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { usePathname } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,14 +15,26 @@ import {
 import { MeetingDate } from "@/components/meetings/MeetingDate";
 import { LoadMore } from "@/components/meetings/LoadMore";
 import {
-  useGranolaMeetings,
-  type GranolaMeeting,
+  importTarget,
+  useMeetingRows,
+  type ImportedMeeting,
+  type MeetingRow,
 } from "@/components/meetings/useMeetingRows";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { ApiError } from "@/lib/query/api";
+import {
+  MEETING_SOURCES,
+  SOURCE_LABELS,
+  connectedSources,
+  sourceLabels,
+  type MeetingSource,
+} from "@/lib/meetings/sources";
+import { queryKeys } from "@/lib/query/keys";
+import { createClient } from "@/lib/supabase/client";
 import { useAttachmentStore } from "@/lib/store/attachment-store";
 
 const SEARCH_DELAY_MS = 300;
+const NO_MEETINGS: ImportedMeeting[] = [];
+const NO_SOURCES: MeetingSource[] = [];
 
 export function TranscriptPicker({
   open,
@@ -40,27 +53,37 @@ export function TranscriptPicker({
   }
 
   const search = useDebouncedValue(query.trim(), SEARCH_DELAY_MS);
+  const connections = useQuery({
+    queryKey: queryKeys.meetingConnections(),
+    queryFn: async () => {
+      const { data, error } = await createClient()
+        .from("meeting_connections")
+        .select("source");
+      if (error) throw new Error(error.message);
+      return connectedSources(data);
+    },
+    enabled: open,
+  });
   const {
-    meetings: matches,
-    loading: isPending,
+    rows: matches,
+    loading,
     loadingMore,
     hasMore,
     loadMore,
     error,
-  } = useGranolaMeetings(open, search);
+    available,
+  } = useMeetingRows(
+    NO_MEETINGS,
+    open ? (connections.data ?? NO_SOURCES) : NO_SOURCES,
+    search,
+  );
+  const isPending = connections.isPending || loading;
+  const signedOut = !isPending && available.length === 0;
 
-  // 422 is never connected, 401 is a grant Granola has since revoked.
-  const signedOut =
-    error instanceof ApiError && (error.status === 422 || error.status === 401);
-
-  function attach(meeting: GranolaMeeting) {
+  function attach(row: MeetingRow) {
     useAttachmentStore
       .getState()
-      .transcript({
-        granolaMeetingId: meeting.id,
-        title: meeting.title,
-        metAt: meeting.meeting_at,
-      });
+      .transcript({ ...importTarget(row), title: row.title });
     onOpenChange(false);
   }
 
@@ -68,24 +91,30 @@ export function TranscriptPicker({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[80dvh] flex-col overflow-hidden sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Attach a Granola transcript</DialogTitle>
+          <DialogTitle>Attach a meeting transcript</DialogTitle>
         </DialogHeader>
 
         {signedOut ? (
           <div className="space-y-3 py-4 text-center">
             <p className="text-sm text-muted-foreground">
-              Sign in to Granola to attach a meeting&apos;s transcript.
+              Sign in to {sourceLabels(MEETING_SOURCES)} to attach a
+              meeting&apos;s transcript.
             </p>
-            <Button
-              nativeButton={false}
-              render={
-                <a
-                  href={`/api/granola/connect?returnTo=${encodeURIComponent(pathname)}`}
-                />
-              }
-            >
-              Sign in with Granola
-            </Button>
+            <div className="flex justify-center gap-2">
+              {MEETING_SOURCES.map((source) => (
+                <Button
+                  key={source}
+                  nativeButton={false}
+                  render={
+                    <a
+                      href={`/api/sources/${source}/connect?returnTo=${encodeURIComponent(pathname)}`}
+                    />
+                  }
+                >
+                  Sign in with {SOURCE_LABELS[source]}
+                </Button>
+              ))}
+            </div>
           </div>
         ) : (
           <>
@@ -105,25 +134,25 @@ export function TranscriptPicker({
                 </div>
               ) : error ? (
                 <p className="py-8 text-center text-sm text-destructive">
-                  {error.message}
+                  {error}
                 </p>
               ) : matches.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
                   {search
                     ? "No meeting matches that."
-                    : "No meetings in Granola yet."}
+                    : `No meetings in ${sourceLabels(available)} yet.`}
                 </p>
               ) : (
                 matches.map((meeting) => (
                   <button
-                    key={meeting.id}
+                    key={meeting.key}
                     type="button"
                     onClick={() => attach(meeting)}
                     className="block w-full rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent/60 focus-visible:bg-accent/60"
                   >
                     <span className="block truncate">{meeting.title}</span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      <MeetingDate iso={meeting.meeting_at} />
+                      <MeetingDate iso={meeting.at} />
                       {meeting.participants.length > 0 &&
                         ` · ${meeting.participants.join(", ")}`}
                     </span>
