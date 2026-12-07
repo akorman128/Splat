@@ -22,6 +22,7 @@ import { useUrlQuery } from "@/hooks/use-url-query";
 import { apiFetch, postJson } from "@/lib/query/api";
 import { queryKeys } from "@/lib/query/keys";
 import { INDUSTRIES } from "@/lib/meetings/industries";
+import { meetingPath } from "@/lib/meetings/paths";
 import {
   MAX_MEETING_NOTES_LENGTH,
   MAX_PROFILE_BATCH,
@@ -38,14 +39,13 @@ import { LoadMore } from "./LoadMore";
 import { MeetingDate } from "./MeetingDate";
 import { useCompanies } from "./useCompanies";
 import {
-  isImporting,
-  useImportMeeting,
   useMeetingRows,
   type ImportedMeeting,
   type MeetingRow,
 } from "./useMeetingRows";
 
 const SEARCH_DELAY_MS = 300;
+const NO_IMPORTED: ImportedMeeting[] = [];
 
 // A note its source rewrote since it was read — a summary that finished after
 // the first look, say — is read again, as is one read before profiles kept
@@ -69,12 +69,11 @@ function needsProfile(
 // next page is asked for. The table itself comes from the profiles already
 // saved, so it fills in as this goes.
 function useProfileWalker(
-  imported: ImportedMeeting[],
   connected: MeetingSource[],
   initialStatuses: ProfileStatus[],
   onProfiled: () => void,
 ) {
-  const meetings = useMeetingRows(imported, connected);
+  const meetings = useMeetingRows(NO_IMPORTED, connected);
   const [statuses, setStatuses] = useState(
     () =>
       new Map(
@@ -162,19 +161,16 @@ function useProfileWalker(
 }
 
 export function MeetingsTable({
-  imported,
   statuses,
   industries: initialIndustries,
   connected,
 }: {
-  imported: ImportedMeeting[];
   statuses: ProfileStatus[];
   industries: string[];
   connected: MeetingSource[];
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const importMeeting = useImportMeeting();
   const [query, setQuery] = useUrlQuery();
   const search = useDebouncedValue(query.trim(), SEARCH_DELAY_MS);
   const [selected, setSelected] = useState<string[]>([]);
@@ -182,7 +178,7 @@ export function MeetingsTable({
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: queryKeys.meetingCompanies() });
-  const walker = useProfileWalker(imported, connected, statuses, refresh);
+  const walker = useProfileWalker(connected, statuses, refresh);
 
   const companies = useCompanies(search, selected);
   const { rows } = companies;
@@ -205,16 +201,7 @@ export function MeetingsTable({
   }
 
   function open(row: CompanyRow) {
-    if (row.meeting_id) {
-      router.push(`/meetings/${row.meeting_id}`);
-    } else if (!importMeeting.isPending) {
-      importMeeting.mutate({
-        source: row.source,
-        sourceMeetingId: row.source_meeting_id,
-        title: row.title,
-        metAt: row.met_at,
-      });
-    }
+    router.push(meetingPath(row.source, row.source_meeting_id));
   }
 
   const filtering = search.length > 0 || selected.length > 0;
@@ -310,76 +297,62 @@ export function MeetingsTable({
               </tr>
             </thead>
             <tbody className="divide-y">
-              {rows.map((row) => {
-                const importing = isImporting(
-                  importMeeting,
-                  row.source,
-                  row.source_meeting_id,
-                );
-                return (
-                  <tr
-                    key={sourceKey(row.source, row.source_meeting_id)}
-                    tabIndex={0}
-                    title={row.title ?? undefined}
-                    onClick={() => open(row)}
-                    onKeyDown={(event) => {
-                      if (
-                        event.key === "Enter" &&
-                        event.target === event.currentTarget
-                      ) {
-                        open(row);
-                      }
-                    }}
-                    className="cursor-pointer align-top outline-none hover:bg-muted/50 focus-visible:bg-muted/50"
-                  >
-                    <td className="px-3 py-2 font-medium">
-                      <span className="flex items-center gap-1.5">
-                        {row.company}
-                        {importing && (
-                          <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
-                        )}
-                      </span>
-                    </td>
-                    <td className="min-w-32 px-3 py-2 text-muted-foreground">
-                      {row.people.join(", ")}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
-                      <MeetingDate iso={row.met_at} dayOnly />
-                    </td>
-                    <td className="min-w-64 px-3 py-2">{row.blurb}</td>
-                    <td className="px-3 py-2">
-                      <div className="flex min-w-24 flex-wrap gap-1">
-                        {row.industries.map((industry) => (
-                          <IndustryTag
-                            key={industry}
-                            industry={industry}
-                            active={selected.includes(industry)}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              toggleIndustry(industry);
-                            }}
-                          />
-                        ))}
-                      </div>
-                    </td>
-                    <td className="min-w-40 px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setEditing(row);
-                        }}
-                        className={cn(
-                          "line-clamp-3 w-full rounded-md text-left whitespace-pre-line outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50",
-                          !row.notes && "text-muted-foreground",
-                        )}
-                      >
-                        {row.notes || "Add note"}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+              {rows.map((row) => (
+                <tr
+                  key={sourceKey(row.source, row.source_meeting_id)}
+                  tabIndex={0}
+                  title={row.title ?? undefined}
+                  onClick={() => open(row)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      event.target === event.currentTarget
+                    ) {
+                      open(row);
+                    }
+                  }}
+                  className="cursor-pointer align-top outline-none hover:bg-muted/50 focus-visible:bg-muted/50"
+                >
+                  <td className="px-3 py-2 font-medium">{row.company}</td>
+                  <td className="min-w-32 px-3 py-2 text-muted-foreground">
+                    {row.people.join(", ")}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                    <MeetingDate iso={row.met_at} dayOnly />
+                  </td>
+                  <td className="min-w-64 px-3 py-2">{row.blurb}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex min-w-24 flex-wrap gap-1">
+                      {row.industries.map((industry) => (
+                        <IndustryTag
+                          key={industry}
+                          industry={industry}
+                          active={selected.includes(industry)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            toggleIndustry(industry);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </td>
+                  <td className="min-w-40 px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setEditing(row);
+                      }}
+                      className={cn(
+                        "line-clamp-3 w-full rounded-md text-left whitespace-pre-line outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50",
+                        !row.notes && "text-muted-foreground",
+                      )}
+                    >
+                      {row.notes || "Add note"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

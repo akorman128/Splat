@@ -153,6 +153,14 @@ const PAGE_SIZE = 30;
 const MAX_TRANSCRIPT_PAGES = 50;
 const NOTES_TIMEOUT_MS = 20_000;
 
+function element(text: string, name: string): string | null {
+  const body = text.match(
+    new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`),
+  )?.[1];
+  const value = body ? decodeEntities(body).trim() : "";
+  return value || null;
+}
+
 function attribute(text: string, element: string, name: string) {
   const tag = text.match(new RegExp(`<${element}\\s[^>]*>`))?.[0] ?? "";
   const value = tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
@@ -257,6 +265,34 @@ export const granola: SourceApi = {
           "Untitled meeting",
         metAt,
         lines: parseTranscriptText(transcript, recorder),
+      };
+    }),
+
+  meeting: ({ session, save }, meetingId) =>
+    server.connect(session, save, async (client) => {
+      const text = await server.callTool(client, "get_meetings", {
+        meeting_ids: [meetingId],
+        attachments: "none",
+      });
+      // A meeting it can't find comes back as {"meetings":[],"not_found":[…]}
+      // (or "invalid_ids") rather than as an empty <meetings_data>.
+      if (!text.includes("<meetings_data") || !text.includes("<meeting ")) {
+        if (
+          text.includes("<meetings_data") ||
+          /"(?:not_found|invalid_ids)"\s*:\s*\[\s*"/.test(text)
+        ) {
+          throw new SourceError("Granola has no meeting with this ID.", 404);
+        }
+        throw server.unreadable("meeting notes");
+      }
+      return {
+        title:
+          attribute(text, "meeting", "title")?.trim() || "Untitled meeting",
+        metAt:
+          attribute(text, "meeting", "meeting_at") ??
+          attribute(text, "meeting", "created_at"),
+        summary: element(text, "summary"),
+        privateNotes: element(text, "private_notes"),
       };
     }),
 

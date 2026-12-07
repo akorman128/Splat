@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@/components/markdown";
 import { Popover } from "@base-ui/react/popover";
 import { Check, Loader2, Pencil, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -223,7 +222,7 @@ function Section({
         <div className="max-h-56 overflow-y-auto">
           {markdown ? (
             <div className="prose prose-sm max-w-none text-xs dark:prose-invert prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5 prose-pre:overflow-x-auto prose-pre:text-[10px]">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+              <Markdown>{text}</Markdown>
             </div>
           ) : (
             <p className="text-xs whitespace-pre-wrap">{text}</p>

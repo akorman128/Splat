@@ -31,6 +31,7 @@ type Meeting = {
   updatedAt: string | null;
   attendees: Attendee[];
   notes: string | null;
+  privateNotes: string | null;
   actionItems: string[];
 };
 
@@ -68,6 +69,7 @@ function asMeeting(value: unknown): Meeting | null {
       return attendee.name || attendee.email ? [attendee] : [];
     }),
     notes: text(raw.notes),
+    privateNotes: text(raw.privateNotes),
     actionItems: actionItems.flatMap((item) => {
       const title = text((item as { title?: unknown } | null)?.title);
       return title ? [title] : [];
@@ -208,6 +210,28 @@ export const circleback: SourceApi = {
       };
     }),
 
+  meeting: ({ session, save }, meetingId) =>
+    server.connect(session, save, async (client) => {
+      const meeting = parseArray(
+        await server.callTool(client, "ReadMeetings", {
+          intent: "Reading a meeting's notes.",
+          meetingIds: [meetingId],
+        }),
+        "meeting notes",
+      )
+        .map(asMeeting)
+        .find((m) => m?.id === meetingId);
+      if (!meeting) {
+        throw new SourceError("Circleback has no meeting with this ID.", 404);
+      }
+      return {
+        title: meeting.name ?? "Untitled meeting",
+        metAt: meeting.createdAt,
+        summary: meeting.notes,
+        privateNotes: meeting.privateNotes,
+      };
+    }),
+
   transcript: ({ session, save }, meetingId) =>
     server.connect(session, save, async (client) => {
       const intent = "Importing a meeting's transcript to listen back to.";
@@ -228,7 +252,7 @@ export const circleback: SourceApi = {
         (item) => (item as { id?: unknown } | null)?.id === meetingId,
       ) as { meetingName?: unknown; transcript?: unknown } | undefined;
       if (!meeting) {
-        throw new SourceError("Circleback has no such meeting.", 404);
+        throw new SourceError("Circleback has no meeting with this ID.", 404);
       }
       if (entry && !Array.isArray(entry.transcript)) {
         throw server.unreadable("a transcript");

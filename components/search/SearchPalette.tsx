@@ -17,9 +17,6 @@ import { LoadMore } from "@/components/meetings/LoadMore";
 import { MeetingDate } from "@/components/meetings/MeetingDate";
 import { useCompanies } from "@/components/meetings/useCompanies";
 import {
-  importTarget,
-  isImporting,
-  useImportMeeting,
   useMeetingRows,
   type ImportedMeeting,
   type MeetingRow,
@@ -29,7 +26,7 @@ import { createClient } from "@/lib/supabase/client";
 import { likePattern, searchTerms } from "@/lib/supabase/like";
 import { queryKeys } from "@/lib/query/keys";
 import { useSearchStore } from "@/lib/store/search-store";
-import type { ImportTarget } from "@/lib/meetings/import-target";
+import { meetingPath } from "@/lib/meetings/paths";
 import type { CompanyRow } from "@/lib/meetings/profiles";
 import {
   MEETING_SOURCES,
@@ -85,7 +82,9 @@ export function SearchPalette({
         showCloseButton={false}
         className="top-[12dvh] flex max-h-[min(36rem,80dvh)] translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
       >
-        <DialogTitle className="sr-only">Search companies and meetings</DialogTitle>
+        <DialogTitle className="sr-only">
+          Search companies and meetings
+        </DialogTitle>
         <SearchResults
           connected={connected}
           onDone={() => setOpen(false)}
@@ -129,7 +128,6 @@ function SearchResults({
   const companies = useCompanies(search);
   const imported = useImportedMatches(search);
   const meetings = useMeetingRows(imported, connected, search);
-  const importMeeting = useImportMeeting();
 
   const companyItems: Item[] = companies.rows
     .slice(0, COMPANY_LIMIT)
@@ -143,7 +141,9 @@ function SearchResults({
     companyItems.push({
       kind: "all-companies",
       id: "all-companies",
-      label: search ? `See all companies matching “${search}”` : "See all companies",
+      label: search
+        ? `See all companies matching “${search}”`
+        : "See all companies",
     });
   }
   const meetingItems: Item[] = meetings.rows.map((row) => ({
@@ -159,33 +159,22 @@ function SearchResults({
 
   const searching =
     query.trim() !== search || companies.isFetching || meetings.loading;
-
   function activate(item: Item) {
-    if (importMeeting.isPending) return;
     if (item.kind === "all-companies") {
-      const params = new URLSearchParams({ view: "table" });
-      if (search) params.set("q", search);
-      router.push(`/meetings?${params}`);
+      router.push(
+        search
+          ? `/meetings?${new URLSearchParams({ q: search })}`
+          : "/meetings",
+      );
       onDone();
       return;
     }
-    const meetingId =
-      item.kind === "company" ? item.row.meeting_id : item.row.meetingId;
-    if (meetingId) {
-      router.push(`/meetings/${meetingId}`);
-      onDone();
-      return;
-    }
-    const target: ImportTarget =
+    router.push(
       item.kind === "company"
-        ? {
-            source: item.row.source,
-            sourceMeetingId: item.row.source_meeting_id,
-            title: item.row.title,
-            metAt: item.row.met_at,
-          }
-        : importTarget(item.row);
-    importMeeting.mutate(target, { onSuccess: onDone });
+        ? meetingPath(item.row.source, item.row.source_meeting_id)
+        : meetingPath(item.row.source, item.row.sourceId),
+    );
+    onDone();
   }
 
   return (
@@ -241,12 +230,7 @@ function SearchResults({
                     onClick={() => activate(item)}
                     className="flex cursor-default items-center gap-3 rounded-md px-2 py-1.5 text-sm outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
                   >
-                    <ItemBody
-                      item={item}
-                      pending={(source, id) =>
-                        isImporting(importMeeting, source, id)
-                      }
-                    />
+                    <ItemBody item={item} />
                   </Autocomplete.Item>
                 )}
               </Autocomplete.Collection>
@@ -298,13 +282,7 @@ function SearchResults({
   );
 }
 
-function ItemBody({
-  item,
-  pending,
-}: {
-  item: Item;
-  pending: (source: string, id: string) => boolean;
-}) {
+function ItemBody({ item }: { item: Item }) {
   if (item.kind === "all-companies") {
     return (
       <>
@@ -335,10 +313,7 @@ function ItemBody({
             </span>
           )}
         </span>
-        <Trailing
-          pending={pending(row.source, row.source_meeting_id)}
-          iso={row.met_at}
-        />
+        <Trailing iso={row.met_at} />
       </>
     );
   }
@@ -355,19 +330,15 @@ function ItemBody({
           </span>
         )}
       </span>
-      <Trailing pending={pending(row.source, row.sourceId)} iso={row.at} />
+      <Trailing iso={row.at} />
     </>
   );
 }
 
-function Trailing({ pending, iso }: { pending: boolean; iso: string }) {
+function Trailing({ iso }: { iso: string }) {
   return (
     <span className="shrink-0 text-xs text-muted-foreground">
-      {pending ? (
-        <Loader2 className="size-3.5 animate-spin" />
-      ) : (
-        <MeetingDate iso={iso} dayOnly />
-      )}
+      <MeetingDate iso={iso} dayOnly />
     </span>
   );
 }

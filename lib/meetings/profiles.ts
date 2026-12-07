@@ -28,7 +28,6 @@ export type CompanyRow = {
   notes: string;
   title: string | null;
   met_at: string;
-  meeting_id: string | null;
 };
 
 export type CompanyPage = { rows: CompanyRow[]; nextOffset: number | null };

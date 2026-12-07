@@ -21,6 +21,13 @@ export type SourceTranscript = {
   lines: TranscriptLine[];
 };
 
+export type SourceMeetingNotes = {
+  title: string;
+  metAt: string | null;
+  summary: string | null;
+  privateNotes: string | null;
+};
+
 export type SourceAccess = {
   session: McpSession;
   save: OnRefresh;
@@ -37,6 +44,7 @@ export type SourceApi = {
     page: { cursor: string | null; query: string | null },
   ): Promise<SourceMeetingPage>;
   transcript(access: SourceAccess, meetingId: string): Promise<SourceTranscript>;
+  meeting(access: SourceAccess, meetingId: string): Promise<SourceMeetingNotes>;
   notes(
     access: SourceAccess,
     meetingIds: string[],

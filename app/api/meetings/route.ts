@@ -3,8 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { currentUser } from "@/lib/supabase/dal";
 import { sourceConnection, sourceFailure } from "@/lib/meetings/connections";
 import type { SourceTranscript } from "@/lib/meetings/source-api";
+import { findLegacyMeeting } from "@/lib/meetings/imported";
 import {
-  LEGACY_GRANOLA_ID_PATTERN,
   SOURCE_LABELS,
   isMeetingSource,
   isSourceMeetingId,
@@ -43,27 +43,18 @@ export async function POST(request: Request) {
     .eq("source", source)
     .eq("source_meeting_id", meetingId)
     .maybeSingle();
-  if (existing) return NextResponse.json({ id: existing.id });
+  if (existing) {
+    return NextResponse.json({ id: existing.id, sourceMeetingId: meetingId });
+  }
 
-  // A meeting imported before Granola listed notes by public ID is stored
-  // under its old UUID, so it is found by title and start time instead.
-  // Only UUID rows qualify: two current notes of one calendar event share both.
   const title = typeof body.title === "string" ? body.title : null;
   const metAt =
     typeof body.metAt === "string" && !Number.isNaN(Date.parse(body.metAt))
-      ? new Date(body.metAt).toISOString()
+      ? body.metAt
       : null;
   if (source === "granola" && title && metAt) {
-    const { data: sameEvent } = await supabase
-      .from("meetings")
-      .select("id, source_meeting_id")
-      .eq("source", source)
-      .eq("title", title)
-      .eq("met_at", metAt);
-    const legacy = sameEvent?.find((m) =>
-      LEGACY_GRANOLA_ID_PATTERN.test(m.source_meeting_id),
-    );
-    if (legacy) return NextResponse.json({ id: legacy.id });
+    const legacy = await findLegacyMeeting(supabase, title, metAt);
+    if (legacy) return importedAs(legacy);
   }
 
   const connection = await sourceConnection(supabase, user.id, source);
@@ -79,6 +70,14 @@ export async function POST(request: Request) {
     meeting = await connection.api.transcript(connection.access, meetingId);
   } catch (err) {
     return sourceFailure(err, connection);
+  }
+  if (source === "granola") {
+    const legacy = await findLegacyMeeting(
+      supabase,
+      meeting.title,
+      meeting.metAt,
+    );
+    if (legacy) return importedAs(legacy);
   }
   if (!meeting.lines.some((line) => line.text.trim())) {
     return NextResponse.json(
@@ -104,5 +103,12 @@ export async function POST(request: Request) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
-  return NextResponse.json({ id: data.id });
+  return NextResponse.json({ id: data.id, sourceMeetingId: meetingId });
+}
+
+function importedAs(meeting: { id: string; source_meeting_id: string }) {
+  return NextResponse.json({
+    id: meeting.id,
+    sourceMeetingId: meeting.source_meeting_id,
+  });
 }

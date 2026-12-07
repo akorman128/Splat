@@ -8,8 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@/components/markdown";
 import { useGraphStore } from "@/lib/store/graph-store";
 import { useSettingsStore } from "@/lib/store/settings-store";
 import {
@@ -322,7 +321,7 @@ export function HighlightedResponse({
   return (
     <div ref={rootRef} className="relative">
       <div className={className}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+        <Markdown>{text}</Markdown>
       </div>
 
       <div
