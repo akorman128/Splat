@@ -22,6 +22,7 @@ import { useUrlQuery } from "@/hooks/use-url-query";
 import { apiFetch, postJson } from "@/lib/query/api";
 import { queryKeys } from "@/lib/query/keys";
 import { INDUSTRIES } from "@/lib/meetings/industries";
+import { meetingPath } from "@/lib/meetings/paths";
 import {
   MAX_MEETING_NOTES_LENGTH,
   MAX_PROFILE_BATCH,
@@ -32,12 +33,7 @@ import { cn } from "@/lib/utils";
 import { LoadMore } from "./LoadMore";
 import { MeetingDate } from "./MeetingDate";
 import { useCompanies } from "./useCompanies";
-import {
-  useImportMeeting,
-  useMeetingRows,
-  type ImportedMeeting,
-  type MeetingRow,
-} from "./useMeetingRows";
+import { useGranolaMeetings, type GranolaMeeting } from "./useMeetingRows";
 
 const SEARCH_DELAY_MS = 300;
 
@@ -45,16 +41,16 @@ const SEARCH_DELAY_MS = 300;
 // the first look, say — is read again, as is one read before profiles kept
 // the meeting's date.
 function needsProfile(
-  row: MeetingRow,
+  meeting: GranolaMeeting,
   status: ProfileStatus | undefined,
   now: number,
 ): boolean {
-  if (!row.inGranola || Date.parse(row.at) > now) return false;
+  if (Date.parse(meeting.meeting_at) > now) return false;
   if (!status?.profiled_at || !status.met_at) return true;
-  if (!row.updatedAt) return false;
+  if (!meeting.updated_at) return false;
   return (
     !status.source_updated_at ||
-    Date.parse(row.updatedAt) > Date.parse(status.source_updated_at)
+    Date.parse(meeting.updated_at) > Date.parse(status.source_updated_at)
   );
 }
 
@@ -63,12 +59,11 @@ function needsProfile(
 // page is asked for. The table itself comes from the profiles already saved,
 // so it fills in as this goes.
 function useProfileWalker(
-  imported: ImportedMeeting[],
   connected: boolean,
   initialStatuses: ProfileStatus[],
   onProfiled: () => void,
 ) {
-  const granola = useMeetingRows(imported, connected);
+  const granola = useGranolaMeetings(connected);
   const [statuses, setStatuses] = useState(
     () => new Map(initialStatuses.map((s) => [s.granola_meeting_id, s])),
   );
@@ -76,15 +71,15 @@ function useProfileWalker(
   const attempted = useRef(new Set<string>());
 
   const profileBatch = useMutation({
-    mutationFn: (batch: MeetingRow[]) =>
+    mutationFn: (batch: GranolaMeeting[]) =>
       apiFetch<{ profiles: ProfileStatus[] }>(
         "/api/meetings/profiles",
         postJson({
-          meetings: batch.map((row) => ({
-            granolaMeetingId: row.granolaId,
-            updatedAt: row.updatedAt,
-            title: row.title,
-            metAt: row.at,
+          meetings: batch.map((meeting) => ({
+            granolaMeetingId: meeting.id,
+            updatedAt: meeting.updated_at,
+            title: meeting.title,
+            metAt: meeting.meeting_at,
           })),
         }),
       ),
@@ -103,10 +98,10 @@ function useProfileWalker(
 
   const unprofiled = useMemo(
     () =>
-      granola.rows.filter((row) =>
-        needsProfile(row, statuses.get(row.granolaId), now),
+      granola.meetings.filter((meeting) =>
+        needsProfile(meeting, statuses.get(meeting.id), now),
       ),
-    [granola.rows, statuses, now],
+    [granola.meetings, statuses, now],
   );
 
   // A meeting is sent once per visit: one Granola has no notes for, or the
@@ -117,10 +112,10 @@ function useProfileWalker(
   useEffect(() => {
     if (profiling || failed || loading) return;
     const batch = unprofiled
-      .filter((row) => !attempted.current.has(row.granolaId))
+      .filter((meeting) => !attempted.current.has(meeting.id))
       .slice(0, MAX_PROFILE_BATCH);
     if (batch.length > 0) {
-      for (const row of batch) attempted.current.add(row.granolaId);
+      for (const meeting of batch) attempted.current.add(meeting.id);
       profileNext(batch);
     } else if (hasMore && !loadingMore) {
       loadMore();
@@ -138,7 +133,8 @@ function useProfileWalker(
 
   return {
     working: loading || profiling || loadingMore || (!failed && hasMore),
-    granolaError: granola.error,
+    granolaError:
+      granola.error && !granola.signedOut ? granola.error.message : null,
     profileError: failed ? profileBatch.error.message : null,
     retry: () => {
       attempted.current.clear();
@@ -148,19 +144,16 @@ function useProfileWalker(
 }
 
 export function MeetingsTable({
-  imported,
   statuses,
   industries: initialIndustries,
   connected,
 }: {
-  imported: ImportedMeeting[];
   statuses: ProfileStatus[];
   industries: string[];
   connected: boolean;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const importMeeting = useImportMeeting();
   const [query, setQuery] = useUrlQuery();
   const search = useDebouncedValue(query.trim(), SEARCH_DELAY_MS);
   const [selected, setSelected] = useState<string[]>([]);
@@ -168,7 +161,7 @@ export function MeetingsTable({
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: queryKeys.meetingCompanies() });
-  const walker = useProfileWalker(imported, connected, statuses, refresh);
+  const walker = useProfileWalker(connected, statuses, refresh);
 
   const companies = useCompanies(search, selected);
   const { rows } = companies;
@@ -191,15 +184,7 @@ export function MeetingsTable({
   }
 
   function open(row: CompanyRow) {
-    if (row.meeting_id) {
-      router.push(`/meetings/${row.meeting_id}`);
-    } else if (!importMeeting.isPending) {
-      importMeeting.mutate({
-        granolaMeetingId: row.granola_meeting_id,
-        title: row.title,
-        metAt: row.met_at,
-      });
-    }
+    router.push(meetingPath(row.granola_meeting_id));
   }
 
   const filtering = search.length > 0 || selected.length > 0;
@@ -287,75 +272,62 @@ export function MeetingsTable({
               </tr>
             </thead>
             <tbody className="divide-y">
-              {rows.map((row) => {
-                const importing =
-                  importMeeting.isPending &&
-                  importMeeting.variables?.granolaMeetingId ===
-                    row.granola_meeting_id;
-                return (
-                  <tr
-                    key={row.granola_meeting_id}
-                    tabIndex={0}
-                    title={row.title ?? undefined}
-                    onClick={() => open(row)}
-                    onKeyDown={(event) => {
-                      if (
-                        event.key === "Enter" &&
-                        event.target === event.currentTarget
-                      ) {
-                        open(row);
-                      }
-                    }}
-                    className="cursor-pointer align-top outline-none hover:bg-muted/50 focus-visible:bg-muted/50"
-                  >
-                    <td className="px-3 py-2 font-medium">
-                      <span className="flex items-center gap-1.5">
-                        {row.company}
-                        {importing && (
-                          <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
-                        )}
-                      </span>
-                    </td>
-                    <td className="min-w-32 px-3 py-2 text-muted-foreground">
-                      {row.people.join(", ")}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
-                      <MeetingDate iso={row.met_at} dayOnly />
-                    </td>
-                    <td className="min-w-64 px-3 py-2">{row.blurb}</td>
-                    <td className="px-3 py-2">
-                      <div className="flex min-w-24 flex-wrap gap-1">
-                        {row.industries.map((industry) => (
-                          <IndustryTag
-                            key={industry}
-                            industry={industry}
-                            active={selected.includes(industry)}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              toggleIndustry(industry);
-                            }}
-                          />
-                        ))}
-                      </div>
-                    </td>
-                    <td className="min-w-40 px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setEditing(row);
-                        }}
-                        className={cn(
-                          "line-clamp-3 w-full rounded-md text-left whitespace-pre-line outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50",
-                          !row.notes && "text-muted-foreground",
-                        )}
-                      >
-                        {row.notes || "Add note"}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+              {rows.map((row) => (
+                <tr
+                  key={row.granola_meeting_id}
+                  tabIndex={0}
+                  title={row.title ?? undefined}
+                  onClick={() => open(row)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      event.target === event.currentTarget
+                    ) {
+                      open(row);
+                    }
+                  }}
+                  className="cursor-pointer align-top outline-none hover:bg-muted/50 focus-visible:bg-muted/50"
+                >
+                  <td className="px-3 py-2 font-medium">{row.company}</td>
+                  <td className="min-w-32 px-3 py-2 text-muted-foreground">
+                    {row.people.join(", ")}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                    <MeetingDate iso={row.met_at} dayOnly />
+                  </td>
+                  <td className="min-w-64 px-3 py-2">{row.blurb}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex min-w-24 flex-wrap gap-1">
+                      {row.industries.map((industry) => (
+                        <IndustryTag
+                          key={industry}
+                          industry={industry}
+                          active={selected.includes(industry)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            toggleIndustry(industry);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </td>
+                  <td className="min-w-40 px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setEditing(row);
+                      }}
+                      className={cn(
+                        "line-clamp-3 w-full rounded-md text-left whitespace-pre-line outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50",
+                        !row.notes && "text-muted-foreground",
+                      )}
+                    >
+                      {row.notes || "Add note"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

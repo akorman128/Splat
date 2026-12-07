@@ -14,6 +14,10 @@ export const queryKeys = {
     query === undefined
       ? (["imported-meetings"] as const)
       : (["imported-meetings", query] as const),
+  meetingNotes: (granolaMeetingId: string) =>
+    ["meeting-notes", granolaMeetingId] as const,
+  importTranscript: (granolaMeetingId: string) =>
+    ["import-transcript", granolaMeetingId] as const,
   meetingCompanies: (query?: string, industries?: string[]) =>
     query === undefined
       ? (["meeting-companies"] as const)
