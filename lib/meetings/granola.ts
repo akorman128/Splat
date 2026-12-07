@@ -494,6 +494,53 @@ export function getGranolaNotes(
   });
 }
 
+export type GranolaMeetingNotes = {
+  title: string;
+  metAt: string | null;
+  summary: string | null;
+  privateNotes: string | null;
+};
+
+function element(text: string, name: string): string | null {
+  const body = text.match(
+    new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`),
+  )?.[1];
+  const value = body ? decodeEntities(body).trim() : "";
+  return value || null;
+}
+
+export function getGranolaMeetingNotes(
+  session: GranolaSession,
+  onRefresh: (session: GranolaSession) => Promise<void>,
+  meetingId: string,
+): Promise<GranolaMeetingNotes> {
+  return withGranola(session, onRefresh, async (client) => {
+    const text = await callTool(client, "get_meetings", {
+      meeting_ids: [meetingId],
+      attachments: "none",
+    });
+    // A meeting it can't find comes back as {"meetings":[],"not_found":[…]}
+    // (or "invalid_ids") rather than as an empty <meetings_data>.
+    if (!text.includes("<meetings_data") || !text.includes("<meeting ")) {
+      if (
+        text.includes("<meetings_data") ||
+        /"(?:not_found|invalid_ids)"\s*:\s*\[\s*"/.test(text)
+      ) {
+        throw new GranolaError("Granola has no meeting with this ID.", 404);
+      }
+      throw unreadable("meeting notes");
+    }
+    return {
+      title: attribute(text, "meeting", "title")?.trim() || "Untitled meeting",
+      metAt:
+        attribute(text, "meeting", "meeting_at") ??
+        attribute(text, "meeting", "created_at"),
+      summary: element(text, "summary"),
+      privateNotes: element(text, "private_notes"),
+    };
+  });
+}
+
 export function getGranolaEmail(
   session: GranolaSession,
   onRefresh: (session: GranolaSession) => Promise<void>,

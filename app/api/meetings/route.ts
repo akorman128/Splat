@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { currentUser } from "@/lib/supabase/dal";
 import {
-  LEGACY_MEETING_ID_PATTERN,
   MEETING_ID_PATTERN,
   getGranolaTranscript,
 } from "@/lib/meetings/granola";
+import { findLegacyMeeting } from "@/lib/meetings/imported";
 import { granolaConnection, granolaFailure } from "@/lib/meetings/keys";
 
 export async function POST(request: Request) {
@@ -35,26 +35,18 @@ export async function POST(request: Request) {
     .select("id")
     .eq("granola_meeting_id", granolaMeetingId)
     .maybeSingle();
-  if (existing) return NextResponse.json({ id: existing.id });
+  if (existing) {
+    return NextResponse.json({ id: existing.id, granolaMeetingId });
+  }
 
-  // A meeting imported before Granola listed notes by public ID is stored
-  // under its old UUID, so it is found by title and start time instead.
-  // Only UUID rows qualify: two current notes of one calendar event share both.
   const title = typeof body.title === "string" ? body.title : null;
   const metAt =
     typeof body.metAt === "string" && !Number.isNaN(Date.parse(body.metAt))
-      ? new Date(body.metAt).toISOString()
+      ? body.metAt
       : null;
   if (title && metAt) {
-    const { data: sameEvent } = await supabase
-      .from("meetings")
-      .select("id, granola_meeting_id")
-      .eq("title", title)
-      .eq("met_at", metAt);
-    const legacy = sameEvent?.find((m) =>
-      LEGACY_MEETING_ID_PATTERN.test(m.granola_meeting_id),
-    );
-    if (legacy) return NextResponse.json({ id: legacy.id });
+    const legacy = await findLegacyMeeting(supabase, title, metAt);
+    if (legacy) return importedAs(legacy);
   }
 
   const connection = await granolaConnection(supabase, user.id);
@@ -75,6 +67,12 @@ export async function POST(request: Request) {
   } catch (err) {
     return granolaFailure(err, connection);
   }
+  const legacy = await findLegacyMeeting(
+    supabase,
+    meeting.title,
+    meeting.metAt,
+  );
+  if (legacy) return importedAs(legacy);
   if (!meeting.lines.some((line) => line.text.trim())) {
     return NextResponse.json(
       { error: "Granola has no transcript for this meeting." },
@@ -98,5 +96,12 @@ export async function POST(request: Request) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
-  return NextResponse.json({ id: data.id });
+  return NextResponse.json({ id: data.id, granolaMeetingId });
+}
+
+function importedAs(meeting: { id: string; granola_meeting_id: string }) {
+  return NextResponse.json({
+    id: meeting.id,
+    granolaMeetingId: meeting.granola_meeting_id,
+  });
 }

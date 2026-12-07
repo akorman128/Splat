@@ -2,15 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo } from "react";
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { toast } from "sonner";
-import { ApiError, apiFetch, postJson } from "@/lib/query/api";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { ApiError, apiFetch } from "@/lib/query/api";
 import { queryKeys } from "@/lib/query/keys";
-import type { ImportTarget } from "@/lib/meetings/import-target";
 
 export type ImportedMeeting = {
   id: string;
@@ -36,7 +30,6 @@ export type MeetingRow = {
   at: string;
   updatedAt: string | null;
   participants: string[];
-  meetingId: string | null;
   granolaId: string;
   inGranola: boolean;
 };
@@ -118,7 +111,6 @@ function toRows(
       at: m.meeting_at,
       updatedAt: m.updated_at,
       participants: m.participants,
-      meetingId: local?.id ?? null,
       granolaId: m.id,
       inGranola: true,
     };
@@ -140,7 +132,6 @@ function toRows(
       at: m.met_at,
       updatedAt: null,
       participants: [],
-      meetingId: m.id,
       granolaId: m.granola_meeting_id,
       inGranola: false,
     }));
@@ -178,31 +169,4 @@ export function useMeetingRows(
     loadMore: granola.loadMore,
     error: granola.error && !granola.signedOut ? granola.error.message : null,
   };
-}
-
-export function importTarget(row: MeetingRow): ImportTarget {
-  return { granolaMeetingId: row.granolaId, title: row.title, metAt: row.at };
-}
-
-export function useImportMeeting() {
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (target: ImportTarget) =>
-      apiFetch<{ id: string }>("/api/meetings", postJson(target)),
-    onSuccess: ({ id }) => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.importedMeetings(),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.meetingCompanies(),
-      });
-      router.push(`/meetings/${id}`);
-      router.refresh();
-    },
-    onError: (error) =>
-      toast.error("Could not import the transcript", {
-        description: error.message,
-      }),
-  });
 }
