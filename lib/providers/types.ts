@@ -2,6 +2,7 @@ import "server-only";
 import type { Provider } from "./models";
 import type { ThinkingLevel } from "./thinking";
 import type { Citation } from "./web-search";
+import type { MeetingProfile } from "./meeting-profile";
 
 export type { Provider };
 
@@ -88,4 +89,9 @@ export interface ProviderAdapter {
     prompt: string;
     model?: string;
   }): Promise<{ answer: string; model: string; citations: Citation[] }>;
+
+  profileMeeting(opts: {
+    apiKey: string;
+    prompt: string;
+  }): Promise<MeetingProfile>;
 }

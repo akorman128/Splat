@@ -270,6 +270,54 @@ export type Database = {
           },
         ]
       }
+      meeting_profiles: {
+        Row: {
+          blurb: string | null
+          company: string | null
+          granola_meeting_id: string
+          industries: string[]
+          met_at: string | null
+          notes: string
+          people: string[]
+          profiled_at: string | null
+          search_text: string
+          source_updated_at: string | null
+          title: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          blurb?: string | null
+          company?: string | null
+          granola_meeting_id: string
+          industries?: string[]
+          met_at?: string | null
+          notes?: string
+          people?: string[]
+          profiled_at?: string | null
+          search_text?: string
+          source_updated_at?: string | null
+          title?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          blurb?: string | null
+          company?: string | null
+          granola_meeting_id?: string
+          industries?: string[]
+          met_at?: string | null
+          notes?: string
+          people?: string[]
+          profiled_at?: string | null
+          search_text?: string
+          source_updated_at?: string | null
+          title?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       meetings: {
         Row: {
           created_at: string

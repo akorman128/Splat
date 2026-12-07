@@ -6,6 +6,11 @@ import { catalogEntry } from "./catalog";
 import { FollowupsSchema, followupsPrompt, toStructured } from "./followups";
 import { ANNOTATION_MAX_TOKENS, cleanAnswer } from "./annotate";
 import {
+  MEETING_PROFILE_MAX_TOKENS,
+  MeetingProfileSchema,
+  cleanProfile,
+} from "./meeting-profile";
+import {
   ANTHROPIC_WEB_SEARCH,
   MAX_WEB_SEARCHES,
   datedWebSearchTool,
@@ -315,6 +320,27 @@ export const anthropicAdapter: ProviderAdapter = {
           `[providers/anthropic] utility model ${MODELS.anthropic.utility} unavailable; falling back to ${fallback}`,
         );
         return await call(fallback);
+      }
+      throw err;
+    }
+  },
+
+  async profileMeeting({ apiKey, prompt }) {
+    const call = async (target: string) => {
+      const res = await client(apiKey).messages.parse({
+        model: target,
+        max_tokens: MEETING_PROFILE_MAX_TOKENS,
+        output_config: { format: zodOutputFormat(MeetingProfileSchema) },
+        messages: [{ role: "user", content: prompt }],
+      });
+      return cleanProfile(res.parsed_output);
+    };
+
+    try {
+      return await call(MODELS.anthropic.utility);
+    } catch (err) {
+      if (err instanceof Anthropic.NotFoundError) {
+        return await call(MODELS.anthropic.conversation);
       }
       throw err;
     }
