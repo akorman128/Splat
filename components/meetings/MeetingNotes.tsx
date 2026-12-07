@@ -7,26 +7,28 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/query/api";
 import { queryKeys } from "@/lib/query/keys";
-import type { GranolaMeetingNotes } from "@/lib/meetings/granola";
+import type { SourceMeetingNotes } from "@/lib/meetings/source-api";
+import { sourceLabel } from "@/lib/meetings/sources";
 
 const PROSE =
   "prose prose-sm max-w-none dark:prose-invert prose-headings:text-base prose-headings:font-semibold prose-li:my-0.5";
 
 export function useMeetingNotes(
-  granolaMeetingId: string,
+  source: string,
+  sourceMeetingId: string,
   {
     enabled = true,
     initialData,
   }: {
     enabled?: boolean;
-    initialData?: GranolaMeetingNotes;
+    initialData?: SourceMeetingNotes;
   } = {},
 ) {
   return useQuery({
-    queryKey: queryKeys.meetingNotes(granolaMeetingId),
+    queryKey: queryKeys.meetingNotes(source, sourceMeetingId),
     queryFn: () =>
-      apiFetch<GranolaMeetingNotes>(
-        `/api/granola/meetings/${granolaMeetingId}`,
+      apiFetch<SourceMeetingNotes>(
+        `/api/sources/${source}/meetings/${sourceMeetingId}`,
       ),
     enabled,
     initialData,
@@ -34,15 +36,17 @@ export function useMeetingNotes(
 }
 
 export function MeetingNotes({
-  granolaMeetingId,
+  source,
+  sourceMeetingId,
   initialNotes,
   onShowTranscript,
 }: {
-  granolaMeetingId: string;
-  initialNotes?: GranolaMeetingNotes;
+  source: string;
+  sourceMeetingId: string;
+  initialNotes?: SourceMeetingNotes;
   onShowTranscript?: () => void;
 }) {
-  const notes = useMeetingNotes(granolaMeetingId, {
+  const notes = useMeetingNotes(source, sourceMeetingId, {
     initialData: initialNotes,
   });
 
@@ -50,7 +54,7 @@ export function MeetingNotes({
     return (
       <p className="flex items-center gap-2 px-3 text-sm text-muted-foreground">
         <Loader2 className="size-4 animate-spin" />
-        Reading the notes from Granola…
+        Reading the notes from {sourceLabel(source)}…
       </p>
     );
   }
@@ -74,7 +78,7 @@ export function MeetingNotes({
   if (!summary && !privateNotes) {
     return (
       <p className="px-3 text-sm text-muted-foreground">
-        Granola has no notes for this meeting yet.
+        {sourceLabel(source)} has no notes for this meeting yet.
       </p>
     );
   }
@@ -96,7 +100,7 @@ export function MeetingNotes({
         <section className="space-y-2">
           {privateNotes && (
             <h2 className="text-xs font-medium text-muted-foreground">
-              Granola&apos;s summary
+              {sourceLabel(source)}&apos;s summary
             </h2>
           )}
           <div className={PROSE}>

@@ -1,5 +1,6 @@
 export type ImportTarget = {
-  granolaMeetingId: string;
+  source: string;
+  sourceMeetingId: string;
   title: string | null;
   metAt: string;
 };

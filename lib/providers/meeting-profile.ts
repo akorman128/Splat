@@ -42,9 +42,9 @@ export function meetingProfilePrompt(notes: string): string {
       ? `${notes.slice(0, MAX_NOTES_CHARS)}…`
       : notes;
   return [
-    "You catalogue the companies a person has met, from their Granola meeting",
-    "notes. The note creator is that person; their own organisation is the one",
-    "listed beside '(note creator)'. Identify the outside company they met, who",
+    "You catalogue the companies a person has met, from their meeting notes.",
+    "The note creator is that person; their own organisation is the one listed",
+    "beside '(note creator)'. Identify the outside company they met, who",
     "from it attended, what it builds, and the industries it is in. Use only",
     "what the notes say. The blurb is a table cell: one short sentence of at",
     "most 15 words, never a paragraph.",

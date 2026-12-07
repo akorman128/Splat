@@ -6,18 +6,17 @@ export const queryKeys = {
   attachmentUrls: (ids: string[]) =>
     ["attachment-urls", ids.join(",")] as const,
   attachmentLibrary: () => ["attachment-library"] as const,
-  granolaMeetings: (query?: string) =>
-    query === undefined
-      ? (["granola-meetings"] as const)
-      : (["granola-meetings", query] as const),
+  meetingConnections: () => ["meeting-connections"] as const,
+  sourceMeetings: (source: string, query: string) =>
+    ["source-meetings", source, query] as const,
   importedMeetings: (query?: string) =>
     query === undefined
       ? (["imported-meetings"] as const)
       : (["imported-meetings", query] as const),
-  meetingNotes: (granolaMeetingId: string) =>
-    ["meeting-notes", granolaMeetingId] as const,
-  importTranscript: (granolaMeetingId: string) =>
-    ["import-transcript", granolaMeetingId] as const,
+  meetingNotes: (source: string, sourceMeetingId: string) =>
+    ["meeting-notes", source, sourceMeetingId] as const,
+  importTranscript: (source: string, sourceMeetingId: string) =>
+    ["import-transcript", source, sourceMeetingId] as const,
   meetingCompanies: (query?: string, industries?: string[]) =>
     query === undefined
       ? (["meeting-companies"] as const)

@@ -12,32 +12,41 @@ import { Button } from "@/components/ui/button";
 import { apiFetch, postJson } from "@/lib/query/api";
 import { queryKeys } from "@/lib/query/keys";
 import { meetingPath } from "@/lib/meetings/paths";
+import { sourceLabel } from "@/lib/meetings/sources";
 
 // The import outlives this component: switching to Notes and back while it
 // runs finds it still going instead of starting another.
 export function TranscriptImport({
-  granolaMeetingId,
+  source,
+  sourceMeetingId,
+  title,
+  metAt,
 }: {
-  granolaMeetingId: string;
+  source: string;
+  sourceMeetingId: string;
+  title: string | null;
+  metAt: string | null;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const mutationKey = queryKeys.importTranscript(granolaMeetingId);
+  const mutationKey = queryKeys.importTranscript(source, sourceMeetingId);
   const { mutate } = useMutation({
     mutationKey,
     mutationFn: () =>
-      apiFetch<{ id: string; granolaMeetingId: string }>(
+      apiFetch<{ id: string; sourceMeetingId: string }>(
         "/api/meetings",
-        postJson({ granolaMeetingId }),
+        postJson({ source, sourceMeetingId, title, metAt }),
       ),
     onSuccess: (imported) => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.importedMeetings(),
       });
-      if (imported.granolaMeetingId === granolaMeetingId) {
+      if (imported.sourceMeetingId === sourceMeetingId) {
         router.refresh();
       } else {
-        router.replace(meetingPath(imported.granolaMeetingId, "transcript"));
+        router.replace(
+          meetingPath(source, imported.sourceMeetingId, "transcript"),
+        );
       }
     },
   });
@@ -68,7 +77,7 @@ export function TranscriptImport({
       <Loader2 className="size-4 animate-spin" />
       {latest?.status === "success"
         ? "Loading the transcript…"
-        : "Importing the transcript from Granola…"}
+        : `Importing the transcript from ${sourceLabel(source)}…`}
     </p>
   );
 }

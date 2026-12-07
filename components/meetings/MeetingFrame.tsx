@@ -8,10 +8,11 @@ import { cn } from "@/lib/utils";
 import {
   MEETING_TABS,
   asMeetingTab,
-  granolaNoteUrl,
+  sourceNoteUrl,
   type MeetingTab,
 } from "@/lib/meetings/paths";
-import type { GranolaMeetingNotes } from "@/lib/meetings/granola";
+import type { SourceMeetingNotes } from "@/lib/meetings/source-api";
+import { sourceLabel } from "@/lib/meetings/sources";
 import { MeetingDate } from "./MeetingDate";
 import { MeetingNotes, useMeetingNotes } from "./MeetingNotes";
 
@@ -20,7 +21,8 @@ export function useMeetingTab(): MeetingTab {
 }
 
 export function MeetingFrame({
-  granolaMeetingId,
+  source,
+  sourceMeetingId,
   title,
   metAt,
   people,
@@ -31,19 +33,20 @@ export function MeetingFrame({
   footer,
   children,
 }: {
-  granolaMeetingId: string;
+  source: string;
+  sourceMeetingId: string;
   title: string | null;
   metAt: string | null;
   people: string[];
   hasTranscript?: boolean;
-  initialNotes?: GranolaMeetingNotes;
+  initialNotes?: SourceMeetingNotes;
   actions?: React.ReactNode;
   notice?: React.ReactNode;
   footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const tab = useMeetingTab();
-  const fallback = useMeetingNotes(granolaMeetingId, {
+  const fallback = useMeetingNotes(source, sourceMeetingId, {
     enabled: title === null,
     initialData: initialNotes,
   }).data;
@@ -87,17 +90,19 @@ export function MeetingFrame({
               </div>
               <div className="flex items-center">
                 <a
-                  href={granolaNoteUrl(granolaMeetingId)}
+                  href={sourceNoteUrl(source, sourceMeetingId)}
                   target="_blank"
                   rel="noreferrer"
-                  title="Open in Granola"
+                  title={`Open in ${sourceLabel(source)}`}
                   className={buttonVariants({
                     variant: "ghost",
                     size: "icon-sm",
                   })}
                 >
                   <ExternalLink />
-                  <span className="sr-only">Open in Granola</span>
+                  <span className="sr-only">
+                    Open in {sourceLabel(source)}
+                  </span>
                 </a>
                 {actions}
               </div>
@@ -129,7 +134,8 @@ export function MeetingFrame({
 
           {tab === "notes" ? (
             <MeetingNotes
-              granolaMeetingId={granolaMeetingId}
+              source={source}
+              sourceMeetingId={sourceMeetingId}
               initialNotes={initialNotes}
               onShowTranscript={
                 hasTranscript ? () => showTab("transcript") : undefined

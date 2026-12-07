@@ -35,7 +35,8 @@ export async function GET(request: NextRequest) {
   if (industries.length > 0) query = query.overlaps("industries", industries);
   const { data, error } = await query
     .order("met_at", { ascending: false })
-    .order("granola_meeting_id")
+    .order("source")
+    .order("source_meeting_id")
     .range(offset, offset + COMPANY_PAGE_SIZE - 1);
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

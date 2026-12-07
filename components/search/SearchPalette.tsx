@@ -28,6 +28,12 @@ import { queryKeys } from "@/lib/query/keys";
 import { useSearchStore } from "@/lib/store/search-store";
 import { meetingPath } from "@/lib/meetings/paths";
 import type { CompanyRow } from "@/lib/meetings/profiles";
+import {
+  MEETING_SOURCES,
+  sourceKey,
+  sourceLabels,
+  type MeetingSource,
+} from "@/lib/meetings/sources";
 
 const SEARCH_DELAY_MS = 250;
 const COMPANY_LIMIT = 5;
@@ -42,9 +48,9 @@ type Item =
 type Group = { value: string; items: Item[] };
 
 export function SearchPalette({
-  granolaConnected,
+  connected,
 }: {
-  granolaConnected: boolean;
+  connected: MeetingSource[];
 }) {
   const open = useSearchStore((s) => s.open);
   const setOpen = useSearchStore((s) => s.setOpen);
@@ -80,7 +86,7 @@ export function SearchPalette({
           Search companies and meetings
         </DialogTitle>
         <SearchResults
-          granolaConnected={granolaConnected}
+          connected={connected}
           onDone={() => setOpen(false)}
         />
       </DialogContent>
@@ -94,7 +100,7 @@ function useImportedMatches(search: string): ImportedMeeting[] {
     queryFn: async () => {
       let query = createClient()
         .from("meetings")
-        .select("id, title, met_at, granola_meeting_id");
+        .select("id, title, met_at, source, source_meeting_id");
       for (const term of searchTerms(search)) {
         query = query.ilike("title", likePattern(term));
       }
@@ -110,10 +116,10 @@ function useImportedMatches(search: string): ImportedMeeting[] {
 }
 
 function SearchResults({
-  granolaConnected,
+  connected,
   onDone,
 }: {
-  granolaConnected: boolean;
+  connected: MeetingSource[];
   onDone: () => void;
 }) {
   const router = useRouter();
@@ -121,13 +127,13 @@ function SearchResults({
   const search = useDebouncedValue(query.trim(), SEARCH_DELAY_MS);
   const companies = useCompanies(search);
   const imported = useImportedMatches(search);
-  const meetings = useMeetingRows(imported, granolaConnected, search);
+  const meetings = useMeetingRows(imported, connected, search);
 
   const companyItems: Item[] = companies.rows
     .slice(0, COMPANY_LIMIT)
     .map((row) => ({
       kind: "company",
-      id: `company:${row.granola_meeting_id}`,
+      id: `company:${sourceKey(row.source, row.source_meeting_id)}`,
       label: row.company,
       row,
     }));
@@ -164,11 +170,9 @@ function SearchResults({
       return;
     }
     router.push(
-      meetingPath(
-        item.kind === "company"
-          ? item.row.granola_meeting_id
-          : item.row.granolaId,
-      ),
+      item.kind === "company"
+        ? meetingPath(item.row.source, item.row.source_meeting_id)
+        : meetingPath(item.row.source, item.row.sourceId),
     );
     onDone();
   }
@@ -234,7 +238,7 @@ function SearchResults({
           )}
         </Autocomplete.List>
 
-        {!granolaConnected && (
+        {connected.length === 0 && (
           <p className="px-2 py-2 text-xs text-muted-foreground">
             Only meetings already in Splat are searched.{" "}
             <Link
@@ -242,7 +246,7 @@ function SearchResults({
               onClick={onDone}
               className="underline underline-offset-2 hover:text-foreground"
             >
-              Sign in to Granola
+              Sign in to {sourceLabels(MEETING_SOURCES)}
             </Link>{" "}
             to search all of them.
           </p>

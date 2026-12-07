@@ -29,57 +29,71 @@ import {
   type CompanyRow,
   type ProfileStatus,
 } from "@/lib/meetings/profiles";
+import {
+  sourceKey,
+  sourceLabels,
+  type MeetingSource,
+} from "@/lib/meetings/sources";
 import { cn } from "@/lib/utils";
 import { LoadMore } from "./LoadMore";
 import { MeetingDate } from "./MeetingDate";
 import { useCompanies } from "./useCompanies";
-import { useGranolaMeetings, type GranolaMeeting } from "./useMeetingRows";
+import {
+  useMeetingRows,
+  type ImportedMeeting,
+  type MeetingRow,
+} from "./useMeetingRows";
 
 const SEARCH_DELAY_MS = 300;
+const NO_IMPORTED: ImportedMeeting[] = [];
 
-// A note Granola rewrote since it was read — a summary that finished after
+// A note its source rewrote since it was read — a summary that finished after
 // the first look, say — is read again, as is one read before profiles kept
 // the meeting's date.
 function needsProfile(
-  meeting: GranolaMeeting,
+  row: MeetingRow,
   status: ProfileStatus | undefined,
   now: number,
 ): boolean {
-  if (Date.parse(meeting.meeting_at) > now) return false;
+  if (!row.listed || Date.parse(row.at) > now) return false;
   if (!status?.profiled_at || !status.met_at) return true;
-  if (!meeting.updated_at) return false;
+  if (!row.updatedAt) return false;
   return (
     !status.source_updated_at ||
-    Date.parse(meeting.updated_at) > Date.parse(status.source_updated_at)
+    Date.parse(row.updatedAt) > Date.parse(status.source_updated_at)
   );
 }
 
-// Granola is walked newest first in the background, a page at a time, and
-// each page's meetings that have no current profile are read before the next
-// page is asked for. The table itself comes from the profiles already saved,
-// so it fills in as this goes.
+// Each source is walked newest first in the background, a page at a time,
+// and each page's meetings that have no current profile are read before the
+// next page is asked for. The table itself comes from the profiles already
+// saved, so it fills in as this goes.
 function useProfileWalker(
-  connected: boolean,
+  connected: MeetingSource[],
   initialStatuses: ProfileStatus[],
   onProfiled: () => void,
 ) {
-  const granola = useGranolaMeetings(connected);
+  const meetings = useMeetingRows(NO_IMPORTED, connected);
   const [statuses, setStatuses] = useState(
-    () => new Map(initialStatuses.map((s) => [s.granola_meeting_id, s])),
+    () =>
+      new Map(
+        initialStatuses.map((s) => [sourceKey(s.source, s.source_meeting_id), s]),
+      ),
   );
   const [now] = useState(() => Date.now());
   const attempted = useRef(new Set<string>());
 
   const profileBatch = useMutation({
-    mutationFn: (batch: GranolaMeeting[]) =>
+    mutationFn: (batch: MeetingRow[]) =>
       apiFetch<{ profiles: ProfileStatus[] }>(
         "/api/meetings/profiles",
         postJson({
-          meetings: batch.map((meeting) => ({
-            granolaMeetingId: meeting.id,
-            updatedAt: meeting.updated_at,
-            title: meeting.title,
-            metAt: meeting.meeting_at,
+          source: batch[0].source,
+          meetings: batch.map((row) => ({
+            sourceMeetingId: row.sourceId,
+            updatedAt: row.updatedAt,
+            title: row.title,
+            metAt: row.at,
           })),
         }),
       ),
@@ -88,7 +102,7 @@ function useProfileWalker(
       setStatuses((prev) => {
         const next = new Map(prev);
         for (const status of profiles) {
-          next.set(status.granola_meeting_id, status);
+          next.set(sourceKey(status.source, status.source_meeting_id), status);
         }
         return next;
       });
@@ -98,24 +112,25 @@ function useProfileWalker(
 
   const unprofiled = useMemo(
     () =>
-      granola.meetings.filter((meeting) =>
-        needsProfile(meeting, statuses.get(meeting.id), now),
+      meetings.rows.filter((row) =>
+        needsProfile(row, statuses.get(row.key), now),
       ),
-    [granola.meetings, statuses, now],
+    [meetings.rows, statuses, now],
   );
 
-  // A meeting is sent once per visit: one Granola has no notes for, or the
-  // model failed on, is not retried until the page is opened again.
+  // A meeting is sent once per visit: one its source has no notes for, or
+  // the model failed on, is not retried until the page is opened again.
   const { isPending: profiling, isError: failed } = profileBatch;
   const profileNext = profileBatch.mutate;
-  const { hasMore, loadingMore, loadMore, loading } = granola;
+  const { hasMore, loadingMore, loadMore, loading } = meetings;
   useEffect(() => {
     if (profiling || failed || loading) return;
-    const batch = unprofiled
-      .filter((meeting) => !attempted.current.has(meeting.id))
+    const waiting = unprofiled.filter((row) => !attempted.current.has(row.key));
+    const batch = waiting
+      .filter((row) => row.source === waiting[0].source)
       .slice(0, MAX_PROFILE_BATCH);
     if (batch.length > 0) {
-      for (const meeting of batch) attempted.current.add(meeting.id);
+      for (const row of batch) attempted.current.add(row.key);
       profileNext(batch);
     } else if (hasMore && !loadingMore) {
       loadMore();
@@ -133,8 +148,10 @@ function useProfileWalker(
 
   return {
     working: loading || profiling || loadingMore || (!failed && hasMore),
-    granolaError:
-      granola.error && !granola.signedOut ? granola.error.message : null,
+    sourceError: meetings.error,
+    sourceStalled: meetings.stalled,
+    retrySource: meetings.retry,
+    sources: meetings.available,
     profileError: failed ? profileBatch.error.message : null,
     retry: () => {
       attempted.current.clear();
@@ -150,7 +167,7 @@ export function MeetingsTable({
 }: {
   statuses: ProfileStatus[];
   industries: string[];
-  connected: boolean;
+  connected: MeetingSource[];
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -184,7 +201,7 @@ export function MeetingsTable({
   }
 
   function open(row: CompanyRow) {
-    router.push(meetingPath(row.granola_meeting_id));
+    router.push(meetingPath(row.source, row.source_meeting_id));
   }
 
   const filtering = search.length > 0 || selected.length > 0;
@@ -239,12 +256,20 @@ export function MeetingsTable({
         {walker.working && (
           <span className="flex items-center gap-1">
             <Loader2 className="size-3 animate-spin" />
-            Finding the companies in your Granola meetings…
+            Finding the companies in your{" "}
+            {sourceLabels(walker.sources, "and")} meetings…
           </span>
         )}
       </div>
-      {walker.granolaError && (
-        <p className="text-sm text-destructive">{walker.granolaError}</p>
+      {walker.sourceError && (
+        <div className="flex items-center gap-2 text-sm text-destructive">
+          <span>{walker.sourceError}</span>
+          {walker.sourceStalled && (
+            <Button size="xs" variant="outline" onClick={walker.retrySource}>
+              Try again
+            </Button>
+          )}
+        </div>
       )}
       {walker.profileError && (
         <div className="flex items-center gap-2 text-sm text-destructive">
@@ -274,7 +299,7 @@ export function MeetingsTable({
             <tbody className="divide-y">
               {rows.map((row) => (
                 <tr
-                  key={row.granola_meeting_id}
+                  key={sourceKey(row.source, row.source_meeting_id)}
                   tabIndex={0}
                   title={row.title ?? undefined}
                   onClick={() => open(row)}
@@ -340,9 +365,10 @@ export function MeetingsTable({
 
       {editing && (
         <NotesDialog
-          key={editing.granola_meeting_id}
+          key={sourceKey(editing.source, editing.source_meeting_id)}
           company={editing.company}
-          granolaId={editing.granola_meeting_id}
+          source={editing.source}
+          sourceId={editing.source_meeting_id}
           notes={editing.notes}
           onClose={() => setEditing(null)}
           onSaved={refresh}
@@ -380,13 +406,15 @@ function IndustryTag({
 
 function NotesDialog({
   company,
-  granolaId,
+  source,
+  sourceId,
   notes,
   onClose,
   onSaved,
 }: {
   company: string;
-  granolaId: string;
+  source: string;
+  sourceId: string;
   notes: string;
   onClose: () => void;
   onSaved: () => void;
@@ -396,7 +424,7 @@ function NotesDialog({
 
   function save() {
     startSaving(async () => {
-      const result = await saveMeetingNotes(granolaId, draft);
+      const result = await saveMeetingNotes(source, sourceId, draft);
       if ("error" in result) {
         toast.error("Could not save the notes", { description: result.error });
         return;

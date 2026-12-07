@@ -5,8 +5,12 @@ import { decryptSecret } from "@/lib/crypto";
 import { getAdapter } from "@/lib/providers";
 import { meetingProfilePrompt } from "@/lib/providers/meeting-profile";
 import type { Provider } from "@/lib/providers/models";
-import { MEETING_ID_PATTERN, getGranolaNotes } from "@/lib/meetings/granola";
-import { granolaConnection, granolaFailure } from "@/lib/meetings/keys";
+import { sourceConnection, sourceFailure } from "@/lib/meetings/connections";
+import {
+  isMeetingSource,
+  isSourceMeetingId,
+  type MeetingSource,
+} from "@/lib/meetings/sources";
 import {
   MAX_PROFILE_BATCH,
   PROFILE_STATUS_COLUMNS,
@@ -15,7 +19,7 @@ import type { MeetingProfile } from "@/lib/providers/meeting-profile";
 
 export const maxDuration = 120;
 
-const GRANOLA_BUDGET_MS = 60_000;
+const SOURCE_BUDGET_MS = 60_000;
 
 const PROVIDER_PREFERENCE: Provider[] = ["anthropic", "openai", "openrouter"];
 
@@ -27,7 +31,7 @@ const STOPPING_STATUSES = new Set<unknown>([401, 402, 403, 429]);
 const MAX_TITLE_LENGTH = 500;
 
 type Requested = {
-  granolaMeetingId: string;
+  sourceMeetingId: string;
   updatedAt: string | null;
   title: string;
   metAt: string;
@@ -37,9 +41,15 @@ function isDate(value: unknown): value is string {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
 }
 
-function parseBody(body: unknown): Requested[] | null {
-  const meetings = (body as { meetings?: unknown } | null)?.meetings;
+function parseBody(
+  body: unknown,
+): { source: MeetingSource; meetings: Requested[] } | null {
+  const { source, meetings } = (body ?? {}) as {
+    source?: unknown;
+    meetings?: unknown;
+  };
   if (
+    !isMeetingSource(source) ||
     !Array.isArray(meetings) ||
     meetings.length === 0 ||
     meetings.length > MAX_PROFILE_BATCH
@@ -48,24 +58,23 @@ function parseBody(body: unknown): Requested[] | null {
   }
   const parsed: Requested[] = [];
   for (const item of meetings) {
-    const { granolaMeetingId, updatedAt, title, metAt } = (item ??
+    const { sourceMeetingId, updatedAt, title, metAt } = (item ??
       {}) as Record<string, unknown>;
     if (
-      typeof granolaMeetingId !== "string" ||
-      !MEETING_ID_PATTERN.test(granolaMeetingId) ||
+      !isSourceMeetingId(source, sourceMeetingId) ||
       typeof title !== "string" ||
       !isDate(metAt)
     ) {
       return null;
     }
     parsed.push({
-      granolaMeetingId,
+      sourceMeetingId: sourceMeetingId as string,
       updatedAt: isDate(updatedAt) ? updatedAt : null,
       title: title.slice(0, MAX_TITLE_LENGTH),
       metAt,
     });
   }
-  return parsed;
+  return { source, meetings: parsed };
 }
 
 export async function POST(request: Request) {
@@ -75,15 +84,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  let requested: Requested[] | null;
+  let body: ReturnType<typeof parseBody>;
   try {
-    requested = parseBody(await request.json());
+    body = parseBody(await request.json());
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
-  if (!requested) {
+  if (!body) {
     return NextResponse.json(
-      { error: `Send between 1 and ${MAX_PROFILE_BATCH} Granola meetings.` },
+      { error: `Send between 1 and ${MAX_PROFILE_BATCH} meetings from one source.` },
       { status: 400 },
     );
   }
@@ -117,7 +126,8 @@ export async function POST(request: Request) {
   }
   const adapter = getAdapter(cred.provider as Provider);
 
-  const connection = await granolaConnection(supabase, user.id);
+  const { source, meetings: requested } = body;
+  const connection = await sourceConnection(supabase, user.id, source);
   if (!connection.ok) {
     return NextResponse.json(
       { error: connection.error },
@@ -125,10 +135,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const byId = new Map(requested.map((m) => [m.granolaMeetingId, m]));
+  const byId = new Map(requested.map((m) => [m.sourceMeetingId, m]));
   const profiling: Promise<
     MeetingProfile & {
-      granola_meeting_id: string;
+      source: MeetingSource;
+      source_meeting_id: string;
       title: string;
       met_at: string;
       source_updated_at: string | null;
@@ -136,19 +147,19 @@ export async function POST(request: Request) {
     }
   >[] = [];
   try {
-    await getGranolaNotes(
-      connection.session,
-      connection.save,
-      requested.map((m) => m.granolaMeetingId),
-      Date.now() + GRANOLA_BUDGET_MS,
-      (granolaMeetingId, notes) => {
+    await connection.api.notes(
+      connection.access,
+      requested.map((m) => m.sourceMeetingId),
+      Date.now() + SOURCE_BUDGET_MS,
+      (sourceMeetingId, notes) => {
         if (!notes) return;
         const profiled = adapter
           .profileMeeting({ apiKey, prompt: meetingProfilePrompt(notes) })
           .then((profile) => {
-            const meeting = byId.get(granolaMeetingId)!;
+            const meeting = byId.get(sourceMeetingId)!;
             return {
-              granola_meeting_id: granolaMeetingId,
+              source,
+              source_meeting_id: sourceMeetingId,
               ...profile,
               title: meeting.title,
               met_at: meeting.metAt,
@@ -162,7 +173,7 @@ export async function POST(request: Request) {
     );
   } catch (err) {
     await Promise.allSettled(profiling);
-    return granolaFailure(err, connection);
+    return sourceFailure(err, connection);
   }
 
   const settled = await Promise.allSettled(profiling);
@@ -189,7 +200,7 @@ export async function POST(request: Request) {
     .from("meeting_profiles")
     .upsert(
       profiled.map((row) => ({ ...row, updated_at: new Date().toISOString() })),
-      { onConflict: "user_id,granola_meeting_id" },
+      { onConflict: "user_id,source,source_meeting_id" },
     )
     .select(PROFILE_STATUS_COLUMNS);
   if (error) {

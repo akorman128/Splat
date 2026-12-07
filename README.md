@@ -65,14 +65,14 @@ you're in.
 - **File canvases into folders** from the sidebar: make one with the folder
   button next to *Canvases*, then pick *Move to* from a canvas's ⋯ menu.
 - **Read or listen back to a meeting** from *Meetings* in the sidebar. Sign in
-  with Granola and open any company's row: it opens on Granola's notes. The
-  *Transcript* tab imports the transcript the first time, and it's read aloud
+  with Granola or Circleback (or both) and open any company's row: it opens on
+  that meeting's notes. The *Transcript* tab imports the transcript the first time, and it's read aloud
   through your OpenRouter key with a different voice per speaker. Click any
   passage to play from there; on that tab Space pauses, ← and → step back and
   forward a section.
 - **Find a company or meeting** from anywhere with ⌘K, or *Search* in the
   sidebar. Pick a result to open its notes.
-- **Start a canvas from a meeting** by picking *Attach a Granola transcript*
+- **Start a canvas from a meeting** by picking *Attach a meeting transcript*
   from the paperclip on a new canvas. The transcript goes in as a file, ready
   to ask about.
 - **Share** a conversation from its ⋯ menu. The link is read-only, and *Stop

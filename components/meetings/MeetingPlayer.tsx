@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { MeetingFrame, useMeetingTab } from "./MeetingFrame";
 import { SPEEDS, useSectionPlayer } from "./useSectionPlayer";
 import type { Section } from "@/lib/meetings/transcript";
+import { sourceLabel } from "@/lib/meetings/sources";
 import { meetingPath } from "@/lib/meetings/paths";
 import {
   Loader2,
@@ -48,7 +49,8 @@ function ownsKeys(target: EventTarget | null): boolean {
 }
 
 export function MeetingPlayer({
-  granolaMeetingId,
+  source,
+  sourceMeetingId,
   title,
   metAt,
   people,
@@ -56,7 +58,8 @@ export function MeetingPlayer({
   sections,
   noKeyReason,
 }: {
-  granolaMeetingId: string;
+  source: string;
+  sourceMeetingId: string;
   title: string | null;
   metAt: string | null;
   people: string[];
@@ -178,7 +181,7 @@ export function MeetingPlayer({
     void queryClient.invalidateQueries({
       queryKey: queryKeys.importedMeetings(),
     });
-    router.replace(meetingPath(granolaMeetingId));
+    router.replace(meetingPath(source, sourceMeetingId));
     router.refresh();
   }
 
@@ -186,7 +189,8 @@ export function MeetingPlayer({
     <>
       <audio {...audioProps} className="hidden" />
       <MeetingFrame
-        granolaMeetingId={granolaMeetingId}
+        source={source}
+        sourceMeetingId={sourceMeetingId}
         title={title}
         metAt={metAt}
         people={people.length > 0 ? people : speakers}
@@ -358,8 +362,8 @@ export function MeetingPlayer({
             <span className="font-medium text-foreground">
               {title ?? "this meeting"}
             </span>{" "}
-            and its audio will be removed from Splat. The meeting stays in
-            Granola, and opening its transcript imports it again.
+            and its audio will be removed from Splat. The meeting stays in{" "}
+            {sourceLabel(source)}, and opening its transcript imports it again.
           </>
         }
         confirmLabel={deleting ? "Deleting…" : "Delete"}

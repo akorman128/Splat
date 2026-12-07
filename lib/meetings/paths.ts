@@ -9,11 +9,20 @@ export function asMeetingTab(value: unknown): MeetingTab {
   return value === "transcript" ? "transcript" : "notes";
 }
 
-export function meetingPath(granolaMeetingId: string, tab?: MeetingTab) {
-  const path = `/meetings/${granolaMeetingId}`;
+export function meetingPath(
+  source: string,
+  sourceMeetingId: string,
+  tab?: MeetingTab,
+) {
+  const path =
+    source === "granola"
+      ? `/meetings/${sourceMeetingId}`
+      : `/meetings/${source}/${sourceMeetingId}`;
   return tab === "transcript" ? `${path}?tab=transcript` : path;
 }
 
-export function granolaNoteUrl(granolaMeetingId: string) {
-  return `https://notes.granola.ai/d/${granolaMeetingId}`;
+export function sourceNoteUrl(source: string, sourceMeetingId: string) {
+  return source === "granola"
+    ? `https://notes.granola.ai/d/${sourceMeetingId}`
+    : `https://circleback.ai/meetings/${sourceMeetingId}`;
 }

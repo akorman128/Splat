@@ -1,8 +1,11 @@
 import "server-only";
+import type { MeetingSource } from "./sources";
 
-export const SIGNIN_COOKIE = "granola_signin";
-export const SIGNIN_COOKIE_PATH = "/api/granola";
 export const SIGNIN_MAX_AGE_SECONDS = 600;
+
+export function signinCookie(source: MeetingSource) {
+  return { name: `${source}_signin`, path: `/api/sources/${source}` };
+}
 
 export function safeReturnTo(value: string | null): string {
   if (!value || !value.startsWith("/") || value.startsWith("//")) {
@@ -12,12 +15,13 @@ export function safeReturnTo(value: string | null): string {
   return value;
 }
 
-export function withGranolaError(
+export function withSourceError(
+  source: MeetingSource,
   returnTo: string,
   base: string,
   message: string,
 ): URL {
   const url = new URL(returnTo, base);
-  url.searchParams.set("granola_error", message);
+  url.searchParams.set(`${source}_error`, message);
   return url;
 }
