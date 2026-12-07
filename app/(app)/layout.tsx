@@ -22,20 +22,15 @@ export default async function AppLayout({
     redirect("/login");
   }
 
-  const [
-    { data: conversations },
-    { data: folders },
-    { data: skills },
-    cookieStore,
-  ] = await Promise.all([
-    supabase
-      .from("conversations")
-      .select("id, title, updated_at, share_token, folder_id")
-      .order("updated_at", { ascending: false }),
-    supabase.from("folders").select("id, name").order("name"),
-    supabase.from("skills").select("id, name").order("name"),
-    cookies(),
-  ]);
+  const [{ data: conversations }, { data: folders }, cookieStore] =
+    await Promise.all([
+      supabase
+        .from("conversations")
+        .select("id, title, updated_at, share_token, folder_id")
+        .order("updated_at", { ascending: false }),
+      supabase.from("folders").select("id, name").order("name"),
+      cookies(),
+    ]);
 
   return (
     <SidebarProvider>
@@ -43,7 +38,6 @@ export default async function AppLayout({
       <AppSidebar
         conversations={conversations ?? []}
         folders={folders ?? []}
-        skills={skills ?? []}
         collapsed={parseCollapsedSections(
           cookieStore.get(SIDEBAR_COLLAPSED_COOKIE)?.value,
         )}

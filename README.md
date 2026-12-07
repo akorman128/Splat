@@ -58,9 +58,10 @@ you're in.
 - **Attach files** by dropping them on the canvas, pasting, or using the
   paperclip. They appear in the context picker, nested under the card that owns
   them.
-- **Use a skill** — a reusable block of instructions, managed in the sidebar — by
-  typing `/` in the prompt box. It's sent as system instructions, not as part of
-  your prompt.
+- **Use a skill** — a reusable block of instructions — by typing `/` in the
+  prompt box, or from the sparkles menu beside it, where skills are also
+  written and edited. It's sent as system instructions, not as part of your
+  prompt.
 - **File canvases into folders** from the sidebar: make one with the folder
   button next to *Canvases*, then pick *Move to* from a canvas's ⋯ menu.
 - **Listen back to a meeting** from *Meetings* in the sidebar. Sign in with
