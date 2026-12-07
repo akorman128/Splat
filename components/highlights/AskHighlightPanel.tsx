@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@/components/markdown";
 import { Check, Loader2, Sparkles, Trash2 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, postJson } from "@/lib/query/api";
@@ -116,9 +115,9 @@ export function AskHighlightPanel({
         <>
           <div className="max-h-56 overflow-y-auto">
             <div className="prose prose-sm max-w-none text-xs dark:prose-invert prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5 prose-pre:overflow-x-auto prose-pre:text-[10px]">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              <Markdown>
                 {answer.answer}
-              </ReactMarkdown>
+              </Markdown>
             </div>
           </div>
           <p className="text-[10px] text-muted-foreground">
