@@ -2,17 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { currentUser } from "@/lib/supabase/dal";
 import { INDUSTRIES } from "@/lib/meetings/industries";
+import { likePattern, searchTerms } from "@/lib/supabase/like";
 import {
   COMPANY_COLUMNS,
   COMPANY_PAGE_SIZE,
   type CompanyPage,
 } from "@/lib/meetings/profiles";
-
-const MAX_TERMS = 10;
-
-function likePattern(term: string): string {
-  return `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-}
 
 function sameMeeting(title: string, at: string): string {
   return `${Date.parse(at)}|${title}`;
@@ -29,11 +24,7 @@ export async function GET(request: NextRequest) {
     0,
     Number.parseInt(params.get("offset") ?? "0", 10) || 0,
   );
-  const terms = (params.get("q") ?? "")
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, MAX_TERMS);
+  const terms = searchTerms(params.get("q") ?? "");
   const industries = params
     .getAll("industry")
     .filter((industry) => (INDUSTRIES as readonly string[]).includes(industry));

@@ -68,6 +68,9 @@ you're in.
   Granola, import a transcript, and it's read aloud through your OpenRouter key
   with a different voice per speaker. Click any passage to play from there;
   Space pauses, ← and → step back and forward a section.
+- **Find a company or meeting** from anywhere with ⌘K, or *Search* in the
+  sidebar. Pick a result to open the meeting, importing it from Granola first
+  if it isn't already.
 - **Start a canvas from a meeting** by picking *Attach a Granola transcript*
   from the paperclip on a new canvas. The transcript goes in as a file, ready
   to ask about.

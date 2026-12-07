@@ -2,11 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,19 +18,20 @@ import {
 } from "@/components/ui/dialog";
 import { saveMeetingNotes } from "@/app/(app)/meetings/actions";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useUrlQuery } from "@/hooks/use-url-query";
 import { apiFetch, postJson } from "@/lib/query/api";
 import { queryKeys } from "@/lib/query/keys";
 import { INDUSTRIES } from "@/lib/meetings/industries";
 import {
   MAX_MEETING_NOTES_LENGTH,
   MAX_PROFILE_BATCH,
-  type CompanyPage,
   type CompanyRow,
   type ProfileStatus,
 } from "@/lib/meetings/profiles";
 import { cn } from "@/lib/utils";
 import { LoadMore } from "./LoadMore";
 import { MeetingDate } from "./MeetingDate";
+import { useCompanies } from "./useCompanies";
 import {
   useImportMeeting,
   useMeetingRows,
@@ -164,7 +161,7 @@ export function MeetingsTable({
   const router = useRouter();
   const queryClient = useQueryClient();
   const importMeeting = useImportMeeting();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useUrlQuery();
   const search = useDebouncedValue(query.trim(), SEARCH_DELAY_MS);
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, setEditing] = useState<CompanyRow | null>(null);
@@ -173,22 +170,8 @@ export function MeetingsTable({
     queryClient.invalidateQueries({ queryKey: queryKeys.meetingCompanies() });
   const walker = useProfileWalker(imported, connected, statuses, refresh);
 
-  const companies = useInfiniteQuery({
-    queryKey: queryKeys.meetingCompanies(search, selected),
-    queryFn: ({ pageParam }) => {
-      const params = new URLSearchParams({ offset: String(pageParam) });
-      if (search) params.set("q", search);
-      for (const industry of selected) params.append("industry", industry);
-      return apiFetch<CompanyPage>(`/api/meetings/companies?${params}`);
-    },
-    initialPageParam: 0,
-    getNextPageParam: (last) => last.nextOffset,
-    placeholderData: (previous) => previous,
-  });
-  const rows = useMemo(
-    () => companies.data?.pages.flatMap((page) => page.rows) ?? [],
-    [companies.data],
-  );
+  const companies = useCompanies(search, selected);
+  const { rows } = companies;
 
   const industries = useMemo(() => {
     const seen = new Set([
@@ -211,7 +194,11 @@ export function MeetingsTable({
     if (row.meeting_id) {
       router.push(`/meetings/${row.meeting_id}`);
     } else if (!importMeeting.isPending) {
-      importMeeting.mutate(row.granola_meeting_id);
+      importMeeting.mutate({
+        granolaMeetingId: row.granola_meeting_id,
+        title: row.title,
+        metAt: row.met_at,
+      });
     }
   }
 
@@ -303,7 +290,8 @@ export function MeetingsTable({
               {rows.map((row) => {
                 const importing =
                   importMeeting.isPending &&
-                  importMeeting.variables === row.granola_meeting_id;
+                  importMeeting.variables?.granolaMeetingId ===
+                    row.granola_meeting_id;
                 return (
                   <tr
                     key={row.granola_meeting_id}

@@ -56,7 +56,11 @@ export function TranscriptPicker({
   function attach(meeting: GranolaMeeting) {
     useAttachmentStore
       .getState()
-      .transcript({ granolaMeetingId: meeting.id, title: meeting.title });
+      .transcript({
+        granolaMeetingId: meeting.id,
+        title: meeting.title,
+        metAt: meeting.meeting_at,
+      });
     onOpenChange(false);
   }
 

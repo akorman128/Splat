@@ -22,6 +22,7 @@ import {
   sizeCapMessage,
 } from "@/lib/attachments/types";
 import type { CardAttachment, LibraryAttachment } from "@/lib/types";
+import type { ImportTarget } from "@/lib/meetings/import-target";
 
 export type DraftAttachment = {
   localId: string;
@@ -40,7 +41,7 @@ type AttachmentState = {
   drafts: DraftAttachment[];
   enqueue(files: File[], options?: { synthesiseNames?: boolean }): void;
   reuse(items: LibraryAttachment[]): void;
-  transcript(meeting: { granolaMeetingId: string; title: string }): void;
+  transcript(meeting: ImportTarget & { title: string }): void;
   remove(localId: string): void;
   released(sentAttachmentIds: string[]): void;
   reset(): void;
@@ -209,7 +210,7 @@ export const useAttachmentStore = create<AttachmentState>((set, get) => ({
       ],
     }));
 
-    void fetchTranscript(id, meeting.granolaMeetingId);
+    void fetchTranscript(id, meeting);
   },
 
   remove(id) {
@@ -349,12 +350,12 @@ async function copy(
 
 async function fetchTranscript(
   id: string,
-  granolaMeetingId: string,
+  meeting: ImportTarget,
 ): Promise<void> {
   try {
     const conversationId = await ensureConversation();
     if (!live(id)) return;
-    const attachment = await attachTranscript(conversationId, granolaMeetingId);
+    const attachment = await attachTranscript(conversationId, meeting);
     if (!live(id)) {
       void deleteAttachment(attachment.id).catch(() => {});
       return;

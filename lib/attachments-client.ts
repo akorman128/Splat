@@ -8,6 +8,7 @@ import {
   CARD_ATTACHMENT_COLUMNS,
 } from "@/lib/attachments/types";
 import type { CardAttachment, LibraryAttachment } from "@/lib/types";
+import type { ImportTarget } from "@/lib/meetings/import-target";
 
 const MAX_IMAGE_DIMENSION = 1568;
 
@@ -178,11 +179,11 @@ export async function reuseAttachments(
 // this is one path whether or not it was imported before.
 export async function attachTranscript(
   conversationId: string,
-  granolaMeetingId: string,
+  meeting: ImportTarget,
 ): Promise<CardAttachment> {
   const { id } = await apiFetch<{ id: string }>(
     "/api/meetings",
-    postJson({ granolaMeetingId }),
+    postJson(meeting),
   );
   const { attachment } = await apiFetch<{ attachment: CardAttachment }>(
     `/api/meetings/${id}/attachment`,
