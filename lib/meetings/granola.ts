@@ -63,6 +63,9 @@ function signedOut(): GranolaError {
 
 // Notes listed by search_meetings carry public IDs (not_…); meetings imported
 // before Granola's MCP moved to them carry UUIDs, which it still accepts.
+export const LEGACY_MEETING_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export const MEETING_ID_PATTERN =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|not_[a-z0-9]{6,40})$/i;
 

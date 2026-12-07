@@ -19,6 +19,16 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     ],
   },
   {
+    title: "Search",
+    shortcuts: [
+      {
+        keys: [MOD, "K"],
+        label: "Search companies and meetings",
+        ownerOnly: true,
+      },
+    ],
+  },
+  {
     title: "Cards",
     shortcuts: [
       { keys: [MOD, "O"], label: "Open the hovered card" },

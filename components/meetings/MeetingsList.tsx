@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useUrlQuery } from "@/hooks/use-url-query";
 import { LoadMore } from "./LoadMore";
 import { MeetingDate } from "./MeetingDate";
 import {
+  importTarget,
   useImportMeeting,
   useMeetingRows,
   type ImportedMeeting,
@@ -23,7 +24,7 @@ export function MeetingsList({
   imported: ImportedMeeting[];
   connected: boolean;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useUrlQuery();
   const search = useDebouncedValue(query.trim(), SEARCH_DELAY_MS);
   const { rows, loading, loadingMore, hasMore, loadMore, error } =
     useMeetingRows(imported, connected, search);
@@ -68,7 +69,7 @@ export function MeetingsList({
           {rows.map((row) => {
             const importing =
               importMeeting.isPending &&
-              importMeeting.variables === row.granolaId;
+              importMeeting.variables?.granolaMeetingId === row.granolaId;
             return (
               <li key={row.key} className="flex items-center gap-3 px-3 py-2">
                 <div className="min-w-0 flex-1">
@@ -93,7 +94,7 @@ export function MeetingsList({
                   <Button
                     size="sm"
                     disabled={importMeeting.isPending}
-                    onClick={() => importMeeting.mutate(row.granolaId)}
+                    onClick={() => importMeeting.mutate(importTarget(row))}
                   >
                     {importing ? <Loader2 className="animate-spin" /> : null}
                     Import

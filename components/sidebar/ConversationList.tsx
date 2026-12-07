@@ -22,6 +22,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -35,6 +36,7 @@ import {
 import { ThemeMenu } from "@/components/theme-menu";
 import { createFolder, deleteFolder } from "@/app/(app)/folders/actions";
 import { persistCollapsedSections } from "@/lib/sidebar-sections";
+import { useSearchStore } from "@/lib/store/search-store";
 import { CanvasItem } from "./CanvasItem";
 import { FolderItem } from "./FolderItem";
 import { ShareDialog } from "./ShareDialog";
@@ -45,6 +47,7 @@ import {
   Headphones,
   LogOut,
   Plus,
+  Search,
   Settings,
 } from "lucide-react";
 
@@ -61,14 +64,18 @@ export function AppSidebar({
   folders,
   collapsed,
   email,
+  modifier,
 }: {
   conversations: ConversationSummary[];
   folders: FolderSummary[];
   collapsed: string[];
   email: string;
+  modifier: string;
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const openSearch = useSearchStore((s) => s.setOpen);
+  const { setOpenMobile } = useSidebar();
   const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(
     null,
   );
@@ -276,6 +283,20 @@ export function AppSidebar({
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  onClick={() => {
+                    setOpenMobile(false);
+                    openSearch(true);
+                  }}
+                >
+                  <Search className="size-4" />
+                  Search
+                  <kbd className="ml-auto font-sans text-xs text-muted-foreground">
+                    {modifier}K
+                  </kbd>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton
                   isActive={pathname.startsWith("/meetings")}

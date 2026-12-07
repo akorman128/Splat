@@ -2,10 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo } from "react";
-import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError, apiFetch, postJson } from "@/lib/query/api";
 import { queryKeys } from "@/lib/query/keys";
+import type { ImportTarget } from "@/lib/meetings/import-target";
 
 export type ImportedMeeting = {
   id: string;
@@ -175,12 +180,23 @@ export function useMeetingRows(
   };
 }
 
+export function importTarget(row: MeetingRow): ImportTarget {
+  return { granolaMeetingId: row.granolaId, title: row.title, metAt: row.at };
+}
+
 export function useImportMeeting() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (granolaMeetingId: string) =>
-      apiFetch<{ id: string }>("/api/meetings", postJson({ granolaMeetingId })),
+    mutationFn: (target: ImportTarget) =>
+      apiFetch<{ id: string }>("/api/meetings", postJson(target)),
     onSuccess: ({ id }) => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.importedMeetings(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.meetingCompanies(),
+      });
       router.push(`/meetings/${id}`);
       router.refresh();
     },
