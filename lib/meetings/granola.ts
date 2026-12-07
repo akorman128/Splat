@@ -12,6 +12,7 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { TranscriptLine } from "./transcript";
 
 // Granola's public API only takes API keys; its MCP server is the one that
@@ -38,6 +39,7 @@ export type GranolaMeetingSummary = {
   id: string;
   title: string;
   meeting_at: string;
+  updated_at: string | null;
   participants: string[];
   people: string;
 };
@@ -59,8 +61,10 @@ function signedOut(): GranolaError {
   );
 }
 
+// Notes listed by search_meetings carry public IDs (not_…); meetings imported
+// before Granola's MCP moved to them carry UUIDs, which it still accepts.
 export const MEETING_ID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|not_[a-z0-9]{6,40})$/i;
 
 function clientMetadata(redirectUrl: string): OAuthClientMetadata {
   return {
@@ -190,8 +194,13 @@ async function callTool(
   client: Client,
   name: string,
   args: Record<string, unknown> = {},
+  timeout?: number,
 ): Promise<string> {
-  const result = await client.callTool({ name, arguments: args });
+  const result = await client.callTool(
+    { name, arguments: args },
+    undefined,
+    timeout ? { timeout } : undefined,
+  );
   const parts = Array.isArray(result.content) ? result.content : [];
   const text = parts
     .flatMap((part: { type?: string; text?: string }) =>
@@ -249,17 +258,24 @@ function decodeEntities(value: string): string {
   );
 }
 
-// "Alexander Korman (note creator) from Blueyard <alex@…>, Astrid <astrid@…>":
-// the names are what the list shows, and the whole line is what search
-// matches, so a company or an email finds the meeting too.
+// "Alexander Korman (note creator) from Blueyard (alex@…), Sam Kanner from
+// Aikido (sam@…), david@…": the names are what the list shows, and the whole
+// line is what search matches, so a company or an email finds the meeting too.
 function participantNames(people: string): string[] {
   return people
-    .split(/,\s*(?=[^,]*<)/)
+    .split(/,\s*/)
     .filter((person) => !person.includes("(note creator)"))
-    .map((person) => person.replace(/\s*(?:\bfrom\b.*|<.*)$/, "").trim())
+    .map((person) =>
+      person
+        .replace(/\s*\([^)]*@[^)]*\)\s*$/, "")
+        .replace(/\s+from\s+.*$/, "")
+        .trim(),
+    )
     .filter(Boolean);
 }
 
+// Upcoming meetings ride along in their own <upcoming_meeting> elements, which
+// the <meeting> pattern leaves out: there is nothing to import from them yet.
 function parseMeetingList(text: string): GranolaMeetingSummary[] {
   if (!text.includes("<meetings_data")) throw unreadable("a meeting list");
   const meetings: GranolaMeetingSummary[] = [];
@@ -276,8 +292,9 @@ function parseMeetingList(text: string): GranolaMeetingSummary[] {
     const meetingAt = fields.get("meeting_at") ?? fields.get("created_at");
     if (!id || !MEETING_ID_PATTERN.test(id) || !meetingAt) continue;
     const people = decodeEntities(
-      body.match(/<known_participants>([\s\S]*?)<\/known_participants>/)?.[1] ??
-        "",
+      body.match(
+        /<known_participants[^>]*>([\s\S]*?)<\/known_participants>/,
+      )?.[1] ?? "",
     )
       .replace(/\s+/g, " ")
       .trim();
@@ -285,13 +302,12 @@ function parseMeetingList(text: string): GranolaMeetingSummary[] {
       id,
       title: fields.get("title")?.trim() || "Untitled meeting",
       meeting_at: meetingAt,
+      updated_at: fields.get("updated_at") ?? null,
       participants: participantNames(people),
       people,
     });
   }
-  return meetings.sort(
-    (a, b) => Date.parse(b.meeting_at) - Date.parse(a.meeting_at),
-  );
+  return meetings;
 }
 
 // Labels look like "Microphone", "System audio" or "System audio (Name)",
@@ -337,25 +353,52 @@ function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-// Granola's own history starts after this, so it is "everything". One call
-// covers it: list_meetings has no cursor, and a year of meetings is a few
-// dozen kilobytes of text.
+// Granola's own history starts after this, so it is "everything".
 const HISTORY_START = "2020-01-01";
 const DAY_MS = 86_400_000;
+const PAGE_SIZE = 30;
+const MAX_TRANSCRIPT_PAGES = 50;
 
-// The range ends tomorrow in UTC so that today is covered wherever the
-// user's Granola timezone puts it.
+function attribute(text: string, element: string, name: string) {
+  const tag = text.match(new RegExp(`<${element}\\s[^>]*>`))?.[0] ?? "";
+  const value = tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
+  return value ? decodeEntities(value) : null;
+}
+
+export type GranolaMeetingPage = {
+  meetings: GranolaMeetingSummary[];
+  nextCursor: string | null;
+};
+
+// Without a query the meetings come newest first; with one, most relevant
+// first. A cursor carries the filters of the page it came from. The range ends
+// tomorrow in UTC so that today is covered wherever the user's Granola
+// timezone puts it, and attended_only keeps out notes colleagues shared that
+// the user wasn't in.
 export function listGranolaMeetings(
   session: GranolaSession,
   onRefresh: (session: GranolaSession) => Promise<void>,
-): Promise<GranolaMeetingSummary[]> {
+  page: { cursor?: string | null; query?: string | null },
+): Promise<GranolaMeetingPage> {
   return withGranola(session, onRefresh, async (client) => {
-    const text = await callTool(client, "list_meetings", {
-      time_range: "custom",
-      custom_start: HISTORY_START,
-      custom_end: isoDate(new Date(Date.now() + DAY_MS)),
-    });
-    return parseMeetingList(text);
+    const text = await callTool(
+      client,
+      "search_meetings",
+      page.cursor
+        ? { cursor: page.cursor }
+        : {
+            from_date: HISTORY_START,
+            to_date: isoDate(new Date(Date.now() + DAY_MS)),
+            attended_only: true,
+            limit: PAGE_SIZE,
+            max_participants: 20,
+            ...(page.query ? { query: page.query } : {}),
+          },
+    );
+    return {
+      meetings: parseMeetingList(text),
+      nextCursor: attribute(text, "pagination", "next_cursor"),
+    };
   });
 }
 
@@ -365,13 +408,24 @@ export function getGranolaTranscript(
   meetingId: string,
 ): Promise<{ title: string; metAt: string; lines: TranscriptLine[] }> {
   return withGranola(session, onRefresh, async (client) => {
-    const data = parseJson(
-      await callTool(client, "get_meeting_transcript", {
-        meeting_id: meetingId,
-      }),
-      "a transcript",
-    );
-    if (typeof data.transcript !== "string") throw unreadable("a transcript");
+    let data: Record<string, unknown> = {};
+    let transcript = "";
+    for (let offset = 0, page = 0; page < MAX_TRANSCRIPT_PAGES; page++) {
+      data = parseJson(
+        await callTool(client, "get_meeting_transcript", {
+          meeting_id: meetingId,
+          offset,
+        }),
+        "a transcript",
+      );
+      if (typeof data.transcript !== "string") throw unreadable("a transcript");
+      transcript += data.transcript;
+      if (data.truncated !== true || typeof data.next_offset !== "number") {
+        break;
+      }
+      if (data.ends_mid_utterance !== true) transcript += "\n";
+      offset = data.next_offset;
+    }
 
     const context = data.recording_context as
       { recorder?: { name?: unknown } } | undefined;
@@ -391,8 +445,49 @@ export function getGranolaTranscript(
         (typeof data.title === "string" && data.title.trim()) ||
         "Untitled meeting",
       metAt,
-      lines: parseTranscriptText(data.transcript, recorder),
+      lines: parseTranscriptText(transcript, recorder),
     };
+  });
+}
+
+const NOTES_TIMEOUT_MS = 20_000;
+
+// One meeting per call: get_meetings cuts a batch to a byte budget and leaves
+// the rest for another call, so asking one at a time is what reliably returns
+// each meeting whole. A meeting Granola refuses or times out on is null
+// rather than failing the rest, and once the deadline passes the meetings
+// left are skipped: Granola has been seen taking a minute a call, which ten
+// times over outlives the request.
+export function getGranolaNotes(
+  session: GranolaSession,
+  onRefresh: (session: GranolaSession) => Promise<void>,
+  meetingIds: string[],
+  deadline: number,
+  onNotes: (meetingId: string, notes: string | null) => void,
+): Promise<void> {
+  return withGranola(session, onRefresh, async (client) => {
+    for (const meetingId of meetingIds) {
+      if (Date.now() > deadline) return;
+      let notes: string | null;
+      try {
+        notes =
+          (
+            await callTool(
+              client,
+              "get_meetings",
+              { meeting_ids: [meetingId] },
+              NOTES_TIMEOUT_MS,
+            )
+          ).trim() || null;
+      } catch (err) {
+        const refused =
+          (err instanceof GranolaError && err.status !== 401) ||
+          (err instanceof McpError && err.code === ErrorCode.RequestTimeout);
+        if (!refused) throw err;
+        notes = null;
+      }
+      onNotes(meetingId, notes);
+    }
   });
 }
 

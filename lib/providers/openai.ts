@@ -1,10 +1,16 @@
 import "server-only";
 import OpenAI from "openai";
+import { LengthFinishReasonError } from "openai/error";
 import { zodTextFormat } from "openai/helpers/zod";
 import { MODELS } from "./models";
 import { catalogEntry } from "./catalog";
 import { FollowupsSchema, followupsPrompt, toStructured } from "./followups";
 import { ANNOTATION_MAX_TOKENS, cleanAnswer } from "./annotate";
+import {
+  MEETING_PROFILE_MAX_TOKENS,
+  MeetingProfileSchema,
+  cleanProfile,
+} from "./meeting-profile";
 import {
   OPENAI_WEB_SEARCH,
   datedWebSearchTool,
@@ -228,6 +234,40 @@ export const openaiAdapter: ProviderAdapter = {
           `[providers/openai] utility model ${MODELS.openai.utility} unavailable; falling back to ${fallback}`,
         );
         return await call(fallback);
+      }
+      throw err;
+    }
+  },
+
+  async profileMeeting({ apiKey, prompt }) {
+    const call = async (target: string) => {
+      const res = await client(apiKey).responses.parse({
+        model: target,
+        input: [{ role: "user", content: prompt }],
+        text: {
+          format: zodTextFormat(MeetingProfileSchema, "meeting_profile"),
+        },
+        max_output_tokens: MEETING_PROFILE_MAX_TOKENS,
+      });
+      return cleanProfile(res.output_parsed);
+    };
+
+    // A structured answer that runs out of tokens is unreadable, and on the
+    // same notes a second try usually fits.
+    const attempt = async (target: string) => {
+      try {
+        return await call(target);
+      } catch (err) {
+        if (err instanceof LengthFinishReasonError) return await call(target);
+        throw err;
+      }
+    };
+
+    try {
+      return await attempt(MODELS.openai.utility);
+    } catch (err) {
+      if (err instanceof OpenAI.NotFoundError) {
+        return await attempt(MODELS.openai.conversation);
       }
       throw err;
     }

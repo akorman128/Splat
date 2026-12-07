@@ -1,4 +1,3 @@
-
 export const PROVIDERS = ["openai", "anthropic", "openrouter"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
@@ -19,12 +18,7 @@ export const MODELS: Record<Provider, Record<ModelRole, string>> = {
   },
   openrouter: {
     conversation: OPENROUTER_AUTO,
-    // Not the cheaper -lite: the utility role answers a reader's highlight, and
-    // that call is now a tool-calling one. Given the same prompt and the same
-    // search tool, -lite answered that it had no access to anything beyond the
-    // passage while this reached for the tool, and the search itself costs more
-    // than the difference between the two models.
-    utility: "google/gemini-2.5-flash",
+    utility: "anthropic/claude-haiku-5.5",
   },
 };
 

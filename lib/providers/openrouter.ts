@@ -1,10 +1,16 @@
 import "server-only";
 import OpenAI from "openai";
+import { LengthFinishReasonError } from "openai/error";
 import { zodResponseFormat } from "openai/helpers/zod";
 import { MAX_OUTPUT_TOKENS, MODELS, OPENROUTER_AUTO } from "./models";
 import { catalogEntry } from "./catalog";
 import { FollowupsSchema, followupsPrompt, toStructured } from "./followups";
 import { ANNOTATION_MAX_TOKENS, cleanAnswer } from "./annotate";
+import {
+  MEETING_PROFILE_MAX_TOKENS,
+  MeetingProfileSchema,
+  cleanProfile,
+} from "./meeting-profile";
 import {
   MAX_WEB_SEARCHES,
   OPENROUTER_WEB_SEARCH,
@@ -505,6 +511,45 @@ export const openrouterAdapter: ProviderAdapter = {
         );
         return await call(fallback);
       }
+      throw err;
+    }
+  },
+
+  async profileMeeting({ apiKey, prompt }) {
+    const messages: ChatMessage[] = [{ role: "user", content: prompt }];
+    const call = async (target: string) => {
+      const budget = await outputBudget(apiKey, target, messages);
+      const res = await client(apiKey).chat.completions.parse({
+        model: target,
+        messages: toChatCompletions(messages),
+        response_format: zodResponseFormat(
+          MeetingProfileSchema,
+          "meeting_profile",
+        ),
+        max_tokens: Math.min(
+          MEETING_PROFILE_MAX_TOKENS,
+          budget ?? MEETING_PROFILE_MAX_TOKENS,
+        ),
+      });
+      return cleanProfile(res.choices[0]?.message.parsed ?? null);
+    };
+
+    // A structured answer that runs out of tokens is unreadable, and on the
+    // same notes a second try usually fits.
+    const attempt = async (target: string) => {
+      try {
+        return await call(target);
+      } catch (err) {
+        if (err instanceof LengthFinishReasonError) return await call(target);
+        throw err;
+      }
+    };
+
+    try {
+      return await attempt(MODELS.openrouter.utility);
+    } catch (err) {
+      const fallback = followupsFallback(undefined);
+      if (fallback && isModelUnavailable(err)) return await attempt(fallback);
       throw err;
     }
   },

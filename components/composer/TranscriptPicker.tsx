@@ -1,8 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,12 +12,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { MeetingDate } from "@/components/meetings/MeetingDate";
-import type { GranolaMeeting } from "@/components/meetings/MeetingsList";
-import { ApiError, apiFetch } from "@/lib/query/api";
-import { queryKeys } from "@/lib/query/keys";
+import { LoadMore } from "@/components/meetings/LoadMore";
+import {
+  useGranolaMeetings,
+  type GranolaMeeting,
+} from "@/components/meetings/useMeetingRows";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { ApiError } from "@/lib/query/api";
 import { useAttachmentStore } from "@/lib/store/attachment-store";
 
-const MAX_SHOWN = 50;
+const SEARCH_DELAY_MS = 300;
 
 export function TranscriptPicker({
   open,
@@ -36,26 +39,19 @@ export function TranscriptPicker({
     if (open) setQuery("");
   }
 
-  const { data, isPending, error } = useQuery({
-    queryKey: queryKeys.granolaMeetings(),
-    queryFn: () =>
-      apiFetch<{ meetings: GranolaMeeting[] }>("/api/granola/meetings"),
-    enabled: open,
-  });
+  const search = useDebouncedValue(query.trim(), SEARCH_DELAY_MS);
+  const {
+    meetings: matches,
+    loading: isPending,
+    loadingMore,
+    hasMore,
+    loadMore,
+    error,
+  } = useGranolaMeetings(open, search);
 
   // 422 is never connected, 401 is a grant Granola has since revoked.
   const signedOut =
     error instanceof ApiError && (error.status === 422 || error.status === 401);
-
-  const matches = useMemo(() => {
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const meetings = data?.meetings ?? [];
-    if (terms.length === 0) return meetings;
-    return meetings.filter((m) => {
-      const haystack = `${m.title} ${m.people}`.toLowerCase();
-      return terms.every((term) => haystack.includes(term));
-    });
-  }, [data, query]);
 
   function attach(meeting: GranolaMeeting) {
     useAttachmentStore
@@ -109,12 +105,12 @@ export function TranscriptPicker({
                 </p>
               ) : matches.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  {data && data.meetings.length > 0
+                  {search
                     ? "No meeting matches that."
                     : "No meetings in Granola yet."}
                 </p>
               ) : (
-                matches.slice(0, MAX_SHOWN).map((meeting) => (
+                matches.map((meeting) => (
                   <button
                     key={meeting.id}
                     type="button"
@@ -130,6 +126,11 @@ export function TranscriptPicker({
                   </button>
                 ))
               )}
+              <LoadMore
+                hasMore={hasMore}
+                loading={loadingMore}
+                onLoad={loadMore}
+              />
             </div>
           </>
         )}
