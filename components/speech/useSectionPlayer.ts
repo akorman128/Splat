@@ -44,19 +44,19 @@ function storeSpeed(value: number) {
   for (const listener of speedListeners) listener();
 }
 
-function speechUrlFor(meetingId: string, index: number): string {
-  return `/api/meetings/${meetingId}/speech?section=${index}`;
+function speechUrlFor(endpoint: string, index: number): string {
+  return `${endpoint}?section=${index}`;
 }
 
 export function useSectionPlayer(
-  meetingId: string,
+  endpoint: string,
   lengths: number[],
   enabled: boolean,
 ) {
   const count = lengths.length;
   const audioRef = useRef<HTMLAudioElement>(null);
   const [queue] = useState(
-    () => new ClipQueue((index) => speechUrlFor(meetingId, index), lengths),
+    () => new ClipQueue((index) => speechUrlFor(endpoint, index), lengths),
   );
   const unlocked = useRef(false);
   const token = useRef(0);
@@ -105,11 +105,11 @@ export function useSectionPlayer(
   );
 
   const speechUrl = useCallback(
-    (index: number) => speechUrlFor(meetingId, index),
-    [meetingId],
+    (index: number) => speechUrlFor(endpoint, index),
+    [endpoint],
   );
 
-  // The opening of the meeting is fetched before anyone presses play.
+  // The opening is fetched before anyone presses play.
   useEffect(() => {
     if (enabled) queue.plan(0, [], speedRef.current);
     return () => queue.dispose();
