@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Headphones } from "lucide-react";
 import { AttachmentIcon } from "@/components/attachments/AttachmentIcon";
 import { fetchAttachmentUrls } from "@/lib/attachments-client";
 import {
@@ -71,6 +72,16 @@ export function CardAttachmentList({
             <span className="shrink-0 text-muted-foreground">
               {describe(attachment)}
             </span>
+            {!readOnly && attachment.extract_status === "ok" && (
+              <Link
+                href={`/files/${attachment.id}`}
+                title={`Listen to ${attachment.filename}`}
+                className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <Headphones className="size-3.5" />
+                <span className="sr-only">Listen to {attachment.filename}</span>
+              </Link>
+            )}
             {url && (
               <a
                 href={url}

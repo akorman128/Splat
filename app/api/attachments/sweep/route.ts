@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { currentUser } from "@/lib/supabase/dal";
 import { selectAllPages } from "@/lib/supabase/pagination";
 import { ATTACHMENTS_BUCKET } from "@/lib/attachments/types";
+import { ATTACHMENT_AUDIO_BUCKET } from "@/lib/attachments/speech";
 
 // Runs as the signed-in user rather than as a cron job: a cron request carries
 // no session, so it would need a service-role client, and this app has none.
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
   const { rows, error: rowsError } = await selectAllPages((from, to) =>
     supabase
       .from("attachments")
-      .select("storage_path, conversation_id")
+      .select("id, storage_path, conversation_id")
       .order("storage_path")
       .range(from, to),
   );
@@ -115,5 +116,20 @@ export async function POST(request: Request) {
     orphans = stale.length;
   }
 
-  return NextResponse.json({ drafts, orphans });
+  const audio = supabase.storage.from(ATTACHMENT_AUDIO_BUCKET);
+  const liveAttachments = new Set(rows.map((row) => row.id));
+  const { data: audioFolders } = await audio.list(user.id, { limit: 1000 });
+  const unheard = await Promise.all(
+    (audioFolders ?? [])
+      .filter((entry) => entry.id === null && !liveAttachments.has(entry.name))
+      .map(async (entry) => {
+        const prefix = `${user.id}/${entry.name}`;
+        const { data: clips } = await audio.list(prefix, { limit: 1000 });
+        return (clips ?? []).map((clip) => `${prefix}/${clip.name}`);
+      }),
+  );
+  const clips = unheard.flat();
+  if (clips.length > 0) await audio.remove(clips);
+
+  return NextResponse.json({ drafts, orphans, clips: clips.length });
 }

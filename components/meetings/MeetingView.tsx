@@ -6,7 +6,7 @@ import { MeetingPlayer } from "@/components/meetings/MeetingPlayer";
 import { MeetingFrame } from "@/components/meetings/MeetingFrame";
 import { TranscriptImport } from "@/components/meetings/TranscriptImport";
 import { asTranscript, toSections } from "@/lib/meetings/transcript";
-import { noSpeechKeyReason } from "@/lib/meetings/keys";
+import { noSpeechKeyReason } from "@/lib/speech";
 import { sourceConnection } from "@/lib/meetings/connections";
 import { SourceError } from "@/lib/meetings/mcp";
 import type { SourceMeetingNotes } from "@/lib/meetings/source-api";
@@ -136,7 +136,7 @@ export async function MeetingView({
       noKeyReason={
         providers.includes("openrouter")
           ? null
-          : noSpeechKeyReason(providers.includes("anthropic"))
+          : noSpeechKeyReason(providers.includes("anthropic"), "meetings")
       }
     />
   );

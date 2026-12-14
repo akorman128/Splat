@@ -10,8 +10,8 @@ type Clip = {
 const BUFFER_SECONDS = 45;
 const MIN_AHEAD = 2;
 const MAX_PARALLEL = 6;
-// Roughly how fast Kokoro reads at 1×; only used to size the buffer.
-const CHARS_PER_SECOND = 15;
+// Roughly how fast Kokoro reads at 1×; only an estimate.
+export const CHARS_PER_SECOND = 15;
 
 export async function speechError(res: Response): Promise<string> {
   const body = (await res.json().catch(() => ({}))) as { error?: string };
